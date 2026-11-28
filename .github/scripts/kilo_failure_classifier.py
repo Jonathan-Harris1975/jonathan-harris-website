@@ -1,38 +1,43 @@
 #!/usr/bin/env python3
-"""Decide whether failed GitHub Actions steps justify waking the Kilo repair agent."""
+"""Route deterministic repository failures, not infrastructure or account failures."""
 from __future__ import annotations
 
 import re
 import sys
 
-# Kilo owns deterministic repository-controlled CI/runtime repair. The classifier
-# intentionally works only from failed step names, so it must stay conservative:
-# provider/account administration and transient runner plumbing are never inferred
-# to be code defects, while repository build/deploy/runtime failures remain eligible.
+# A step name is evidence of the operation that failed, not proof of root cause.
+# The repair agent must reproduce the defect before modifying code.
 ACTIONABLE_CHECK = re.compile(
-    r"\b(test|pytest|vitest|jest|unit|integration|type(?:check)?|mypy|pyright|build|compile|"
-    r"import|module|lint|format|prettier|eslint|ruff|schema|migration|lock(?:file)?|dependency|"
-    r"dependencies|audit|vulnerab\w*|codeql|trivy|gitleaks|security|actionlint|container image|"
-    r"deploy|deployment|cloudflare|pages|worker|runtime)\b",
-    re.I,
-)
+    r"\b(test|pytest|vitest|jest|unit|integration|type(?:check)?|mypy|pyright|"
+    r"build|compile|import|module|lint|format|prettier|eslint|ruff|schema|migration|"
+    r"lock(?:file)?|dependency|dependencies|audit|vulnerab\w*|codeql|trivy|gitleaks|"
+    r"security|actionlint|zizmor|container image|toolchain|deploy|deployment|cloudflare|pages|worker|runtime)\b", re.I)
+# These operations are handled by the existing operational/autofix lanes.
+PLUMBING = re.compile(
+    r"\b(autofix|checkout|cache|artifact|runner|wait|attestation|scorecard)\b|"
+    r"\b(?:set up|setup|upload|download|install)\b", re.I)
+EXTERNAL = re.compile(
+    r"\b(account|billing|quota|rate.limit|credential|permissions?|token|"
+    r"authentication|authorization)\b|"
+    r"\b(?:mint|configure|load|fetch|rotate|retrieve|validate)\b.*\b(?:secret|api key)\b",
+    re.I)
+# Provider operations alone do not imply a code defect. Named tests, builds and
+# integration checks can be repaired even when their job refers to a provider.
+PROVIDER = re.compile(r"\b(deploy|deployment|koyeb|cloudflare|pages|worker)\b", re.I)
+DETERMINISTIC = re.compile(
+    r"\b(test|pytest|vitest|jest|unit|integration|build|compile|type(?:check)?|"
+    r"mypy|pyright|lint|eslint|ruff|toolchain|schema|lock(?:file)?|actionlint)\b", re.I)
 
-# These names describe workflow/provider mechanics rather than a demonstrated
-# repository defect. Mechanical autofix stays with autofix.ci; Kilo may handle a
-# lint/format failure only when it is not itself an autofix job.
-NON_KILO_CHECK = re.compile(
-    r"\b(autofix|checkout|setup|cache|artifact|upload|download|runner|wait|attestation|scorecard|"
-    r"permission|credential|secret|account|billing|quota)\b",
-    re.I,
-)
+
+def is_repairable(step: str) -> bool:
+    if EXTERNAL.search(step) or PLUMBING.search(step):
+        return False
+    # Website has a dedicated repository-controlled deploy/runtime repair lane.
+    return bool(ACTIONABLE_CHECK.search(step))
 
 
 def repairable_failed_steps(steps: list[str]) -> list[str]:
-    return [
-        step
-        for step in steps
-        if ACTIONABLE_CHECK.search(step) and not NON_KILO_CHECK.search(step)
-    ]
+    return [step for step in steps if is_repairable(step)]
 
 
 def main() -> int:
