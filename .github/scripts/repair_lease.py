@@ -67,7 +67,10 @@ def all_lease_comments() -> list[dict]:
     if not login:
         raise RuntimeError("REPAIR_APP_LOGIN is required to authenticate lease records")
     comments: list[dict] = []
-    for page in range(1, 11):
+    # Lease comments are durable audit state and can legitimately exceed 1,000
+    # entries on a busy repository. Paginate to the API's practical safety bound
+    # instead of failing closed at page 10 and blocking all trusted admission.
+    for page in range(1, 101):
         rows = _request(
             "GET",
             f"/repos/{REPO}/issues/comments?per_page=100&page={page}",
@@ -76,7 +79,7 @@ def all_lease_comments() -> list[dict]:
         if len(rows) < 100:
             break
     else:
-        raise RuntimeError("lease history exceeded 1,000 entries; refusing incomplete ownership state")
+        raise RuntimeError("lease history exceeded 10,000 entries; refusing incomplete ownership state")
     return [item for item in comments
             if item.get("user", {}).get("login") == login and marker_payload(item.get("body", ""))]
 
