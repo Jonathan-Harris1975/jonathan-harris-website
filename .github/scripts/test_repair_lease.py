@@ -35,6 +35,32 @@ class LeaseSafetyTests(unittest.TestCase):
             with self.assertRaisesRegex(RuntimeError, "incomplete ownership"):
                 repair_lease.all_lease_comments()
 
+    def test_repository_history_uses_authoritative_lease_after_first_thousand_comments(self):
+        def row(comment_id, status, login="repair[bot]"):
+            payload = {"version": 1, "fingerprint": "fp", "status": status}
+            return {"id": comment_id, "user": {"login": login},
+                    "body": repair_lease.MARKER + json.dumps(payload) + " -->"}
+
+        pages = [[row(1, "active")] + [{}] * 99] + [[{}] * 100 for _ in range(9)]
+        pages += [[row(1001, "released"), row(1002, "active", "attacker")]]
+        with patch.dict(os.environ, {"REPAIR_APP_LOGIN": "repair[bot]"}), patch.object(
+            repair_lease, "_request", side_effect=pages,
+        ) as request:
+            self.assertIsNone(repair_lease.active_for_fingerprint("fp"))
+            self.assertEqual(request.call_count, 11)
+            self.assertTrue(request.call_args.args[1].endswith("per_page=100&page=11"))
+
+    def test_incomplete_or_slow_page_never_becomes_no_lease(self):
+        with patch.dict(os.environ, {"REPAIR_APP_LOGIN": "repair[bot]"}):
+            with patch.object(repair_lease, "_request", return_value={"message": "unexpected"}):
+                with self.assertRaisesRegex(RuntimeError, "invalid lease history page"):
+                    repair_lease.all_lease_comments()
+            with patch.object(repair_lease, "_request", return_value=[]), patch.object(
+                repair_lease.time, "monotonic", side_effect=[0, 0, repair_lease.LEASE_COMMENT_SCAN_SECONDS],
+            ):
+                with self.assertRaisesRegex(RuntimeError, "scan timed out"):
+                    repair_lease.all_lease_comments()
+
     def test_missing_writer_identity_fails_closed(self):
         with patch.dict(os.environ, {}, clear=True):
             with self.assertRaisesRegex(RuntimeError, "REPAIR_APP_LOGIN"):

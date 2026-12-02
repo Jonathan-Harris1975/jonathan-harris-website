@@ -6,6 +6,7 @@ import argparse
 import hashlib
 import json
 import os
+import time
 import urllib.error
 import urllib.request
 import uuid
@@ -16,6 +17,9 @@ REPO = os.environ.get("REPO") or os.environ.get("GITHUB_REPOSITORY", "")
 TOKEN = os.environ.get("GH_TOKEN", "")
 MARKER = "<!-- autonomy-lease:v1 "
 COORDINATOR_ENV = "AUTONOMY_WRITER_COORDINATOR"
+LEASE_COMMENT_PAGE_SIZE = 100
+LEASE_COMMENT_MAX_PAGES = 100
+LEASE_COMMENT_SCAN_SECONDS = 90
 
 
 def require_serialized_coordinator() -> None:
@@ -67,18 +71,29 @@ def all_lease_comments() -> list[dict]:
     if not login:
         raise RuntimeError("REPAIR_APP_LOGIN is required to authenticate lease records")
     comments: list[dict] = []
-    for page in range(1, 11):
+    deadline = time.monotonic() + LEASE_COMMENT_SCAN_SECONDS
+    # The repository-wide API includes unrelated issue and PR traffic, not just
+    # leases. Scan to the end rather than assuming there are at most 1,000 rows.
+    # Keep hard bounds and do not return partial ownership on any failure.
+    for page in range(1, LEASE_COMMENT_MAX_PAGES + 1):
+        if time.monotonic() >= deadline:
+            raise RuntimeError("lease history scan timed out; refusing incomplete ownership state")
         rows = _request(
             "GET",
-            f"/repos/{REPO}/issues/comments?per_page=100&page={page}",
+            f"/repos/{REPO}/issues/comments?per_page={LEASE_COMMENT_PAGE_SIZE}&page={page}",
         )
-        comments.extend(rows)
-        if len(rows) < 100:
-            break
-    else:
-        raise RuntimeError("lease history exceeded 1,000 entries; refusing incomplete ownership state")
-    return [item for item in comments
-            if item.get("user", {}).get("login") == login and marker_payload(item.get("body", ""))]
+        if time.monotonic() >= deadline:
+            raise RuntimeError("lease history scan timed out; refusing incomplete ownership state")
+        if not isinstance(rows, list) or len(rows) > LEASE_COMMENT_PAGE_SIZE:
+            raise RuntimeError("invalid lease history page; refusing incomplete ownership state")
+        comments.extend(
+            item for item in rows
+            if (item.get("user") or {}).get("login") == login
+            and marker_payload(item.get("body") or "")
+        )
+        if len(rows) < LEASE_COMMENT_PAGE_SIZE:
+            return comments
+    raise RuntimeError("lease history exceeded the page limit; refusing incomplete ownership state")
 
 
 def active_for_fingerprint(fp: str) -> dict | None:
