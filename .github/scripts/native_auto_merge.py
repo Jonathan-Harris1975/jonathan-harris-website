@@ -157,7 +157,15 @@ def reconcile(pr_summary: dict[str, Any]) -> None:
 
     if eligible:
         if active_request is None:
-            enable(node_id)
+            try:
+                enable(node_id)
+            except RuntimeError as exc:
+                # GitHub may reject auto-merge while checks settle. Retry on
+                # the next reconciliation without weakening admission rules.
+                if "UNPROCESSABLE" in str(exc) and "Pull request is in unstable status" in str(exc):
+                    print(f"Native auto-merge deferred for PR #{number}; retry on reconciliation.")
+                    return
+                raise
             print(f"Enabled GitHub native auto-merge for admitted PR #{number} at {sha}.")
         return
 
