@@ -496,6 +496,26 @@ class AdmissionRetryDelayTests(unittest.TestCase):
 
 
 class NativeAutoMergeCurrentLabelTests(unittest.TestCase):
+    def test_transient_unstable_merge_is_deferred_but_other_errors_fail(self):
+        summary = {"number": 7, "labels": [{"name": "autonomy:admitted"}], "node_id": "PR_node_7"}
+        detail = {
+            "state": "open", "draft": False, "base": {"ref": "main"},
+            "head": {"sha": "a" * 40}, "mergeable": True,
+            "labels": [{"name": "autonomy:admitted"}],
+        }
+        with (
+            patch.object(native_auto_merge, "merge_request", return_value=None),
+            patch.object(native_auto_merge, "request", return_value=detail),
+            patch.object(native_auto_merge, "admission_check", return_value=(True, True)),
+            patch.object(native_auto_merge, "enable") as enable,
+        ):
+            enable.side_effect = RuntimeError("UNPROCESSABLE: Pull request is in unstable status")
+            native_auto_merge.reconcile(summary)
+            enable.assert_called_once_with("PR_node_7")
+            enable.side_effect = RuntimeError("Forbidden")
+            with self.assertRaisesRegex(RuntimeError, "Forbidden"):
+                native_auto_merge.reconcile(summary)
+
     def test_fresh_hold_label_blocks_auto_merge_enable(self):
         summary = {
             "number": 7,
