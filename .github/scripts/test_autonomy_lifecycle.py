@@ -505,15 +505,25 @@ class NativeAutoMergeCurrentLabelTests(unittest.TestCase):
         }
         with (
             patch.object(native_auto_merge, "merge_request", return_value=None),
-            patch.object(native_auto_merge, "request", return_value=detail),
+            patch.object(native_auto_merge, "request") as request,
             patch.object(native_auto_merge, "admission_check", return_value=(True, True)),
-            patch.object(native_auto_merge, "enable") as enable,
+            patch.object(native_auto_merge, "merge_method", return_value="SQUASH"),
         ):
-            enable.side_effect = RuntimeError("UNPROCESSABLE: Pull request is in unstable status")
+            errors = {"errors": [{
+                "type": "UNPROCESSABLE", "message": "Pull request is in unstable status",
+            }]}
+            request.side_effect = [detail, errors]
             native_auto_merge.reconcile(summary)
-            enable.assert_called_once_with("PR_node_7")
-            enable.side_effect = RuntimeError("Forbidden")
+            self.assertEqual(request.call_count, 2)
+            request.side_effect = [
+                detail, RuntimeError("GitHub API HTTP 422: Pull request is in unstable status"),
+            ]
+            native_auto_merge.reconcile(summary)
+            request.side_effect = [detail, {"errors": [{"type": "FORBIDDEN", "message": "Forbidden"}]}]
             with self.assertRaisesRegex(RuntimeError, "Forbidden"):
+                native_auto_merge.reconcile(summary)
+            request.side_effect = [detail, RuntimeError("GitHub API HTTP 422: unrelated validation failure")]
+            with self.assertRaisesRegex(RuntimeError, "unrelated validation failure"):
                 native_auto_merge.reconcile(summary)
 
     def test_fresh_hold_label_blocks_auto_merge_enable(self):
