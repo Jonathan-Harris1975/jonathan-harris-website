@@ -52,10 +52,30 @@ def request(method: str, path: str, data: dict[str, Any] | None = None) -> Any:
         raise RuntimeError(f"GitHub API HTTP {exc.code}: {message[:500]}") from exc
 
 
+class GraphQLRequestError(RuntimeError):
+    def __init__(self, errors: Any) -> None:
+        self.errors = errors
+        super().__init__(f"GitHub GraphQL error: {errors}")
+
+
+def is_transient_merge_rejection(exc: RuntimeError) -> bool:
+    if isinstance(exc, GraphQLRequestError):
+        return isinstance(exc.errors, list) and bool(exc.errors) and all(
+            isinstance(error, dict)
+            and error.get("type") == "UNPROCESSABLE"
+            and "Pull request is in unstable status" in str(error.get("message", ""))
+            for error in exc.errors
+        )
+    return (
+        str(exc).startswith("GitHub API HTTP 422:")
+        and "Pull request is in unstable status" in str(exc)
+    )
+
+
 def graphql(query: str, variables: dict[str, Any]) -> Any:
     result = request("POST", "https://api.github.com/graphql", {"query": query, "variables": variables})
     if result.get("errors"):
-        raise RuntimeError(f"GitHub GraphQL error: {result['errors']}")
+        raise GraphQLRequestError(result["errors"])
     return result.get("data", {})
 
 
@@ -162,7 +182,7 @@ def reconcile(pr_summary: dict[str, Any]) -> None:
             except RuntimeError as exc:
                 # GitHub may reject auto-merge while checks settle. Retry on
                 # the next reconciliation without weakening admission rules.
-                if "UNPROCESSABLE" in str(exc) and "Pull request is in unstable status" in str(exc):
+                if is_transient_merge_rejection(exc):
                     print(f"Native auto-merge deferred for PR #{number}; retry on reconciliation.")
                     return
                 raise
