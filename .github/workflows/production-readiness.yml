@@ -36,6 +36,8 @@ jobs:
           python -m pip_audit -r requirements.txt
       - run: python scripts/check_health_contract.py
       - run: bash build.sh
+      - name: Verify website audit measurement evidence
+        run: python -B -m unittest -v test_website_audit_measurements
       - name: Verify governed audit regression tests
         run: |
           if compgen -G "tests/test_rams_audit_*.py" > /dev/null; then
