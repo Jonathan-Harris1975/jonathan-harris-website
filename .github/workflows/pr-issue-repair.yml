@@ -90,10 +90,50 @@ jobs:
       run: python3 .github/scripts/test_pr_blocker_recovery.py
     - name: Test explicit Kilo repair command
       run: python3 -B -m unittest discover -s .github/scripts -p 'test_kilo_fix_command.py' -v
+    - name: Mint repository-scoped lease writer token
+      id: lease_token
+      env:
+        APP_ID: ${{ vars.AUTONOMY_REPAIR_APP_ID }}
+        APP_PRIVATE_KEY: ${{ secrets.AUTONOMY_REPAIR_APP_PRIVATE_KEY }}
+        REPO: ${{ github.repository }}
+        EXPECTED_LOGIN: ${{ needs.authenticate_actor.outputs.repair_app_login }}
+      shell: bash
+      run: |
+        set -euo pipefail
+        if [[ ! "${APP_ID:-}" =~ ^[0-9]+$ || -z "${APP_PRIVATE_KEY:-}" || -z "${EXPECTED_LOGIN:-}" ]]; then
+          echo "::error::Verified repository repair App is required for lease writes."
+          exit 1
+        fi
+        key_file="$(mktemp "${RUNNER_TEMP}/repair-lease.XXXXXX")"
+        trap 'rm -f "$key_file"' EXIT
+        chmod 600 "$key_file"
+        printf '%s\n' "$APP_PRIVATE_KEY" > "$key_file"
+        b64url() { openssl base64 -A | tr '+/' '-_' | tr -d '='; }
+        now="$(date +%s)"
+        header="$(printf '%s' '{"alg":"RS256","typ":"JWT"}' | b64url)"
+        payload="$(printf '{"iat":%s,"exp":%s,"iss":"%s"}' "$((now - 60))" "$((now + 540))" "$APP_ID" | b64url)"
+        unsigned="${header}.${payload}"
+        signature="$(printf '%s' "$unsigned" | openssl dgst -sha256 -sign "$key_file" | b64url)"
+        jwt="${unsigned}.${signature}"
+        installation="$(curl --fail --silent --show-error --connect-timeout 5 --max-time 20 \
+          --header 'Accept: application/vnd.github+json' --header "Authorization: Bearer ${jwt}" \
+          "https://api.github.com/repos/${REPO}/installation")"
+        installation_id="$(jq -er '.id | select(type == "number")' <<< "$installation")"
+        slug="$(jq -er '.app_slug | select(test("^[a-z0-9][a-z0-9-]*$"))' <<< "$installation")"
+        test "${slug}[bot]" = "$EXPECTED_LOGIN"
+        scope="$(jq -cn --arg repo "${REPO#*/}" '{repositories:[$repo],permissions:{issues:"write"}}')"
+        token="$(curl --fail --silent --show-error --connect-timeout 5 --max-time 20 \
+          --request POST --header 'Accept: application/vnd.github+json' \
+          --header 'Content-Type: application/json' --header "Authorization: Bearer ${jwt}" \
+          --data "$scope" "https://api.github.com/app/installations/${installation_id}/access_tokens" |
+          jq -er '.token | select(type == "string" and length > 0)')"
+        echo "::add-mask::$token"
+        printf 'token=%s\n' "$token" >> "$GITHUB_OUTPUT"
     - name: Extract actionable PR findings and start Kilo repair
       id: repair_router
       env:
         GH_TOKEN: ${{ github.token }}
+        REPAIR_LEASE_TOKEN: ${{ steps.lease_token.outputs.token }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         AUDIT_WRITER_COORDINATION_ENABLED: 'true'
         R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID || secrets.CF_R2_ACCESS_KEY_ID }}
@@ -104,9 +144,10 @@ jobs:
         REPAIR_APP_LOGIN: ${{ needs.authenticate_actor.outputs.repair_app_login }}
       run: python3 .github/scripts/pr_repair_router.py
     - name: Recover merge conflicts and verified review blockers
-      if: ${{ !cancelled() && steps.blocker_recovery_safety.outcome == 'success' && steps.repair_router.outcome != 'skipped' }}
+      if: ${{ !cancelled() && steps.blocker_recovery_safety.outcome == 'success' && steps.lease_token.outcome == 'success' && steps.repair_router.outcome != 'skipped' }}
       env:
         GH_TOKEN: ${{ github.token }}
+        REPAIR_LEASE_TOKEN: ${{ steps.lease_token.outputs.token }}
         DEFAULT_BRANCH: ${{ github.event.repository.default_branch }}
         AUDIT_WRITER_COORDINATION_ENABLED: 'true'
         R2_ACCESS_KEY_ID: ${{ secrets.R2_ACCESS_KEY_ID || secrets.CF_R2_ACCESS_KEY_ID }}

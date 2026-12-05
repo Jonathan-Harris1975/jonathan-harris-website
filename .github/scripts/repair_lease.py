@@ -14,7 +14,7 @@ from typing import Any
 
 API = "https://api.github.com"
 REPO = os.environ.get("REPO") or os.environ.get("GITHUB_REPOSITORY", "")
-TOKEN = os.environ.get("GH_TOKEN", "")
+TOKEN = os.environ.get("REPAIR_LEASE_TOKEN") or os.environ.get("GH_TOKEN", "")
 MARKER = "<!-- autonomy-lease:v1 "
 COORDINATOR_ENV = "AUTONOMY_WRITER_COORDINATOR"
 LEASE_COMMENT_PAGE_SIZE = 100

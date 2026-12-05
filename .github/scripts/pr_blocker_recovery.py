@@ -382,10 +382,10 @@ def describe_error(exc):
             "http_status": exc.code,
             "guidance": "Check the recovery job's GitHub token permissions and repository access.",
         }
-    if message.startswith("Configure KILO_REPAIR_TRIGGER_URL with"):
+    if message.startswith(("Configure KILO_REPAIR_TRIGGER_URL with", "Configure KILO_DEBUG_TRIGGER_URL with")):
         return {
             "error_code": "repair-webhook-configuration",
-            "guidance": "Set KILO_REPAIR_TRIGGER_URL to this repository's supported Kilo Cloud Agent trigger URL.",
+            "guidance": "Verify the configured Kilo repair or debug trigger for this repository.",
         }
     match = re.fullmatch(r"Kilo trigger returned HTTP ([0-9]{3})", message)
     if match:
@@ -411,6 +411,8 @@ def describe_error(exc):
         "Review thread exceeds the evidence limit",
         "Review-thread pagination exceeds safe limit",
         "Check pagination exceeds safe limit",
+        "Check-run pagination exceeds safe limit",
+        "Commit-status pagination exceeds safe limit",
         "GitHub result exceeded the safe 1,000-entry limit",
     }:
         return {
@@ -448,11 +450,13 @@ def main():
                     recovery["check_recovery"] = route_current_head_failures(number)
                 except Exception as scan_exc:
                     errors += 1
+                    detail = describe_error(scan_exc)
                     recovery["check_recovery"] = {
-                        "state": "check-scan-error",
+                        "state": "check-recovery-error",
                         "error_type": type(scan_exc).__name__,
+                        **detail,
                     }
-                    print(f"::error::Current-head check scan for PR #{number} failed ({type(scan_exc).__name__}); inspect the recovery job.")
+                    print(f"::error::Current-head repair for PR #{number}: {detail['error_code']}. {detail['guidance']}")
             attempt_kind, attempt_sha = attempt_limit_context(recovery)
             if attempt_kind:
                 try:
