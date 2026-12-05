@@ -639,9 +639,11 @@ class Recovery(unittest.TestCase):
         self.assertIn("      id: blocker_recovery_safety", step_body("Verify blocker recovery safety"))
         self.assertIn("      id: repair_router", step_body("Extract actionable PR findings and start Kilo repair"))
         recovery_step = step_body("Recover merge conflicts and verified review blockers")
+        self.assertIn("REPAIR_LEASE_TOKEN: ${{ steps.lease_token.outputs.token }}", recovery_step)
         self.assertIn(
             "if: ${{ !cancelled() && "
             "steps.blocker_recovery_safety.outcome == 'success' && "
+            "steps.lease_token.outcome == 'success' && "
             "steps.repair_router.outcome != 'skipped' }}",
             recovery_step,
         )
