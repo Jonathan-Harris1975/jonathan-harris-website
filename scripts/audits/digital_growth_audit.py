@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import html
 import json
 import os
 import re
@@ -37,6 +38,7 @@ from scripts.audits.common import (
   write_json,
   write_text,
 )
+from scripts.audits.website_measurements import legacy_measurement_flags, load_website_measurements, measurement_limitations
 
 AUDIT_TYPE = "digital-growth"
 CALLBACK_MARKER_FILENAME = ".digital-growth-callback-posted.json"
@@ -417,6 +419,19 @@ def report_html(report: dict[str, Any]) -> str:
   body = f"<section><h2>Stage status</h2><p>{report.get('status')}</p><p>{report.get('analysisDetail','')}</p></section>"
   body += f"<section><h2>Scorecard</h2><table><tr><th>Objective</th><th>Score</th><th>Rationale</th></tr>{rows}</table></section>"
   body += f"<section><h2>Findings</h2><table><tr><th>ID</th><th>Objective</th><th>Severity</th><th>Location</th><th>Exact change</th></tr>{finding_rows}</table></section>"
+  measurements = report.get("measuredEvidence") or {}
+  measurement_rows = "".join(
+    f"<tr><td>{html.escape(kind)}</td><td>{html.escape(source['status'])}</td><td>"
+    + ", ".join(html.escape(f"{metric}={value}") for metric, value in source.get("metrics", {}).items())
+    + "</td></tr>" for kind, source in measurements.get("sources", {}).items()
+  )
+  body += (
+    "<section><h2>Measured evidence</h2><p>"
+    f"Closed London calendar month: {html.escape(measurements.get('period', {}).get('month', 'unverified'))}. "
+    "Aggregate export evidence only. Missing values are not zero. GEO measures readiness, not citations.</p>"
+    "<table><tr><th>Source</th><th>Status</th><th>Available metrics</th></tr>"
+    f"{measurement_rows}</table></section>"
+  )
   body += "<section><h2>Retention note</h2><p>This is temporary stage evidence. AIMS deletes it after the unified final PDF has been safely published.</p></section>"
   return html_report_shell("Digital Growth & Monetisation Audit - Temporary Stage Report", body)
 
@@ -447,6 +462,8 @@ def main() -> int:
   pages = [page_evidence(route, base_url) for route in priority_routes]
   repo = repo_signals(all_routes)
   heuristics = heuristic_issues(pages)
+  bucket = (args.audit_bucket or os.environ.get("R2_BUCKET_AUDITS") or "").strip()
+  measurements = load_website_measurements(build_r2_client, bucket, base_url)
 
   inventory = {
     "repoRouteCount": len(all_routes),
@@ -470,7 +487,8 @@ def main() -> int:
       "priorityPageCtas": {page["route"]: page["ctas"] for page in pages if page["ctas"]},
     },
     "navigationEvidence": {"homepageInternalLinks": next((page["internalLinks"] for page in pages if page["route"] == "/"), [])},
-    "measurementAvailability": {"analyticsExportSupplied": False, "salesDataSupplied": False, "searchConsoleExportSupplied": False},
+    "measurementAvailability": legacy_measurement_flags(measurements),
+    "measuredEvidence": measurements,
   }
 
   analysis_url = derive_analysis_url(args.callback_url, args.analysis_url)
@@ -486,8 +504,9 @@ def main() -> int:
     "priorityPages": pages,
     "repoSignals": repo,
     "heuristicIssues": heuristics,
+    "measuredEvidence": measurements,
     "limitations": [
-      "No analytics, sales or Search Console export was supplied to this workflow; performance claims are intentionally not invented.",
+      *measurement_limitations(measurements),
       "Stage 1 uses fetched live markup and repository evidence. Rendered mobile interaction is reserved for the Mobile UX hard-gate stage.",
     ],
   }
@@ -500,6 +519,7 @@ def main() -> int:
     "auditCompletionState": audit_completion_state,
     "analysisDetail": analysis_detail,
     "analysis": analysis or {},
+    "measuredEvidence": measurements,
     "evidenceSummary": evidence,
     "heuristicIssues": heuristics,
     "priorityPages": pages,
@@ -525,7 +545,6 @@ def main() -> int:
   evidence_path = write_json(output_dir / "evidence.json", evidence)
   report_html_path = write_text(output_dir / "report.html", report_html(report))
 
-  bucket = (args.audit_bucket or os.environ.get("R2_BUCKET_AUDITS") or "").strip()
   public_base = (args.audit_public_base_url or os.environ.get("R2_PUBLIC_BASE_URL_AUDITS") or "").strip().rstrip("/")
   if args.callback_url and (not bucket or not public_base):
     raise RuntimeError("R2_BUCKET_AUDITS and R2_PUBLIC_BASE_URL_AUDITS are required for pipeline execution")
