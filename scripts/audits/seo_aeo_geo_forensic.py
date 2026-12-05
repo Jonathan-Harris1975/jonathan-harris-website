@@ -2307,8 +2307,8 @@ def build_report(
              f"""inputs:</strong> repository routes, live route responses, workbook inventory, sitemap sources, podcast feed """
              f"""sources, blog and podcast manifest files, and live internal links.</p>
     <p><strong>Known """
-             f"""limitations:</strong> metrics such as Core Web Vitals, Search Console, and analytics exports were not """
-             f"""supplied, so they are marked as not verified rather than invented.</p>
+             f"""limitations:</strong> this crawl does not measure actual generative-engine citations or ingest performance exports. """
+             f"""Optional aggregate data are retained by Digital Growth. Unverified measurements are not invented.</p>
     <p><strong>Chain of """
              f"""truth:</strong> repo and source files, live HTML responses, workbook inventory, sitemap and feed sources, and """
              f"""user context.</p>
@@ -3711,7 +3711,8 @@ def main() -> int:
     "repoSignals": repo_signals,
     "analysisState": analysis_state,
     "limitations": [
-      "Core Web Vitals, Search Console and analytics exports were not supplied and are not invented.",
+      "The crawl scores technical and citation readiness; this stage does not measure actual generative-engine citations.",
+      "Optional Search Console, analytics, sales and field Core Web Vitals aggregates are reported separately by the Digital Growth stage; the crawl does not substitute for those measurements.",
       "The stage is complete only when the AI analysis contract is substantive and every discovered URL has a valid coverage state.",
     ],
   }
