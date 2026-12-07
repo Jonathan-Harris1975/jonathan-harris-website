@@ -41,7 +41,12 @@ jobs:
       - name: Verify governed audit regression tests
         run: |
           if compgen -G "tests/test_rams_audit_*.py" > /dev/null; then
-            python3 -B -m unittest discover -s tests -p 'test_rams_audit_*.py' -v
+            browser_venv="$RUNNER_TEMP/rams-browser-venv"
+            python -m venv "$browser_venv"
+            browser_python="$browser_venv/bin/python"
+            "$browser_python" -m pip install --disable-pip-version-check --require-hashes --only-binary=:all: -r requirements.txt -r tests/requirements-rams-browser.txt
+            "$browser_python" -m playwright install --with-deps --only-shell chromium
+            "$browser_python" -B -m unittest discover -s tests -p 'test_rams_audit_*.py' -v
           fi
       - name: Scan committed source for secrets
         run: python scripts/scan_secrets.py
