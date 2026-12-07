@@ -1,0 +1,238 @@
+{
+  "repository": "Jonathan-Harris1975/jonathan-harris-website",
+  "exact_evaluated_sha": "cd95169cb075eeacdced163743318cd86d0eed13",
+  "default_branch": "main",
+  "assessment_timestamp": "2026-12-07T04:23:00Z",
+  "council_contract_path": ".council/council.md",
+  "target_identity": {
+    "repository": "Jonathan-Harris1975/jonathan-harris-website",
+    "default_branch": "main",
+    "target_sha": "cd95169cb075eeacdced163743318cd86d0eed13",
+    "commit_message": "Use validated aggregate measurements in website audits (#220)",
+    "commit_date": "2026-12-05T23:36:42Z",
+    "verified": true
+  },
+  "ci_evidence": {
+    "required_workflows": [
+      "Production readiness",
+      "CodeQL",
+      "Security and repository quality"
+    ],
+    "branch_protection_checks": [
+      "ci-gate",
+      "CodeQL security alert gate",
+      "Trivy, Gitleaks and actionlint",
+      "validate-ebook-subsystem",
+      "Analyze (actions)",
+      "Analyze (javascript-typescript)",
+      "Analyze (python)"
+    ],
+    "production_readiness": {
+      "workflow_file": ".github/workflows/production-readiness.yml",
+      "jobs": ["validate", "release_gate", "ci_gate"],
+      "exact_sha_attestation": "release-attestation.json",
+      "evidence_verified": false,
+      "reason": "Cannot query GitHub Actions runs for exact SHA in this environment"
+    },
+    "health_endpoint": {
+      "file": "health.json",
+      "status": {
+        "ok": false,
+        "status": "unverified",
+        "service": "WEBSITE",
+        "deployment": "cloudflare-pages",
+        "reason": "dynamic Pages health function required"
+      },
+      "deployed_integration_would_pass": false
+    },
+    "overall_ci_status": "EVIDENCE_NOT_VERIFIED"
+  },
+  "security_evidence": {
+    "codeql": {
+      "workflow_file": ".github/workflows/codeql.yml",
+      "languages": ["actions", "javascript-typescript", "python"],
+      "alert_gate": "codeql_gate.py requires zero open alerts",
+      "branch_protection": ["Analyze (actions)", "Analyze (javascript-typescript)", "Analyze (python)", "CodeQL security alert gate"],
+      "evidence_verified": false,
+      "reason": "Cannot query GitHub Actions runs for exact SHA in this environment"
+    },
+    "security_and_repository_quality": {
+      "workflow_file": ".github/workflows/security.yml",
+      "checks": [
+        "no_fork_guard",
+        "branch_pr_automation",
+        "autonomy_lifecycle",
+        "pr_blocker_recovery",
+        "kilo_ownership_routing",
+        "repair_lease_durability",
+        "secret_scan",
+        "gitleaks_v8.28.0",
+        "actionlint_v1.7.12",
+        "shellcheck_v0.11.0",
+        "trivy_v0.36.0"
+      ],
+      "gitleaks_contract": "exact-fingerprint ignore list validated with synthetic canaries",
+      "actionlint_proof": "seeded invalid workflow rejected",
+      "trivy_config": "fs scan, vuln+misconfig, HIGH/CRITICAL, ignore-unfixed",
+      "evidence_verified": false,
+      "reason": "Cannot query GitHub Actions runs for exact SHA in this environment"
+    },
+    "socket_security": {
+      "config_file": "socket.yml",
+      "version": 2,
+      "github_app_enabled": true,
+      "dependency_overview_enabled": true,
+      "trigger_paths": ["requirements.in", "requirements.txt", "renovate.json", ".github/dependabot.yml"],
+      "issue_rules_unresolved_require": true,
+      "consistent_with_config": true
+    },
+    "overall_security_status": "CONFIGURED_BUT_EVIDENCE_NOT_VERIFIED"
+  },
+  "dependency_automation": {
+    "renovate": {
+      "config_file": "renovate.json",
+      "schedule": "Friday 22:30-23:59 Europe/London",
+      "dependency_dashboard": true,
+      "platform_automerge": false,
+      "minimum_release_age": "2 days (0 for vuln)",
+      "internal_checks_filter": "strict",
+      "lockfile_maintenance": true,
+      "package_rules": [
+        {"matchUpdateTypes": ["digest", "pinDigest", "lockFileMaintenance"], "automerge": false, "labels": ["dependency:auto-eligible"]},
+        {"matchUpdateTypes": ["patch", "minor", "digest"], "automerge": false, "labels": ["dependency:auto-eligible"]},
+        {"matchUpdateTypes": ["major"], "automerge": false, "labels": ["dependency:manual"]}
+      ],
+      "pr_concurrent_limit": 5,
+      "pr_hourly_limit": 2
+    },
+    "dependabot": {
+      "config_file": ".github/dependabot.yml",
+      "pip": {"schedule": "weekly", "open_pr_limit": 0, "passive": true, "groups": {"audit_tooling": ["boto3", "playwright", "requests"]}},
+      "github_actions": {"schedule": "weekly", "open_pr_limit": 0, "passive": true},
+      "note": "Passive-only; Renovate owns release-age policy"
+    },
+    "socket_security": {
+      "github_app_enabled": true,
+      "dependency_overview_enabled": true,
+      "unresolved_require": true
+    },
+    "overall_status": "CONFIGURED"
+  },
+  "repair_ledger": {
+    "autonomy_directory_exists": false,
+    "stale_repair_requests": 0,
+    "autonomous_repair_workflow": ".github/workflows/autonomous-repair.yml",
+    "labels_managed": [
+      "autonomy:repair",
+      "autonomy:security-repair",
+      "autonomy:superseded",
+      "autonomy:obsolete",
+      "autonomy:human-hold"
+    ],
+    "kilo_dispatch_guard": "kilo_failure_classifier.py filters lint/format/provider/deployment plumbing",
+    "council_guard_check": "Blocks on autonomy:human-hold or active autonomy:repair without superseded/obsolete",
+    "overall_status": "CLEAN"
+  },
+  "merge_evidence": {
+    "branch_ruleset_file": ".github/branch-pr-ruleset.json",
+    "enforcement": "active",
+    "required_status_checks_strict": true,
+    "required_checks": [
+      "ci-gate",
+      "CodeQL security alert gate",
+      "Trivy, Gitleaks and actionlint",
+      "validate-ebook-subsystem",
+      "Analyze (actions)",
+      "Analyze (javascript-typescript)",
+      "Analyze (python)"
+    ],
+    "pr_rules": {
+      "require_code_owner_review": true,
+      "require_review_thread_resolution": true,
+      "dismiss_stale_reviews_on_push": true,
+      "required_approving_review_count": 0
+    },
+    "auto_merge_authority": "GitHub native auto-merge sole routine authority",
+    "bypass_actors": [],
+    "overall_status": "CONFIGURED"
+  },
+  "deployment_readiness": {
+    "production_readiness_attestation": "release-attestation.json (90-day retention)",
+    "deployed_integration_workflow": ".github/workflows/deployed-integration.yml",
+    "deployed_validations": [
+      "Cloudflare Pages release SHA at /release.json",
+      "Pages R2 health at /health.json (ok=true, status=healthy, revision=SHA)",
+      "Required bindings: TRANSCRIPTS_BUCKET, BLOG_BUCKET, COGNIPAL_RATE_LIMITER",
+      "Agent Readiness Worker binding and source revision"
+    ],
+    "ebook_subsystem_live_gate": ".github/workflows/ebook-subsystem-ci.yml:post-deploy-live-gate",
+    "health_json_status": {
+      "ok": false,
+      "status": "unverified",
+      "service": "WEBSITE",
+      "deployment": "cloudflare-pages",
+      "reason": "dynamic Pages health function required"
+    },
+    "deployment_attestation": "deployment-attestation.json (status: pages-and-agent-readiness-green)",
+    "website_live_attestation": "website-live-attestation.json (status: post-deployment-live-gate-green)",
+    "overall_status": "NOT_READY",
+    "blocking_issue": "health.json shows unverified; deployed-integration would fail for this SHA"
+  },
+  "dast_state": {
+    "workflow_file": ".github/workflows/dast.yml",
+    "trigger": "workflow_dispatch only",
+    "dast_enabled_setting": "vars.DAST_ENABLED || 'false' (default false)",
+    "dast_target_url": "vars.DAST_TARGET_URL or secrets.DAST_TARGET_URL",
+    "schedule": "Monthly on 1st at 01:00 Europe/London (via weekend-phase-launcher.yml)",
+    "status": "DAST_DISABLED",
+    "reason": "DAST_ENABLED defaults to false; no evidence of enablement in repository"
+  },
+  "remaining_risks": [
+    {
+      "risk": "Exact-SHA CI evidence unavailable for verification",
+      "severity": "HIGH",
+      "evidence": "Cannot query gh api repos/{REPO}/actions/runs?head_sha={SHA}",
+      "mitigation": "Requires GitHub API access to confirm all required workflows passed"
+    },
+    {
+      "risk": "Health endpoint unverified for target SHA",
+      "severity": "HIGH",
+      "evidence": "health.json: ok=false, status=unverified",
+      "mitigation": "Deployed integration workflow would fail; Pages deployment may not be live for this SHA"
+    },
+    {
+      "risk": "DAST not enabled",
+      "severity": "MEDIUM",
+      "evidence": "DAST_ENABLED defaults to false in workflow",
+      "mitigation": "Council contract accepts DAST_DISABLED; no action required"
+    },
+    {
+      "risk": "No local test execution capability",
+      "severity": "MEDIUM",
+      "evidence": "No Python/runtime in assessment environment",
+      "mitigation": "Cannot validate build.sh, unit tests, audit measurements locally"
+    },
+    {
+      "risk": "Dependabot passive by design",
+      "severity": "LOW",
+      "evidence": "open-pull-requests-limit: 0 in dependabot.yml",
+      "mitigation": "Intentional; Renovate owns automation"
+    },
+    {
+      "risk": "Socket Security requires GitHub App installation",
+      "severity": "LOW",
+      "evidence": "githubApp.enabled: true in socket.yml",
+      "mitigation": "Requires App installation; not verifiable locally"
+    }
+  ],
+  "disposition": "NOT_READY",
+  "disposition_rationale": "Exact-SHA CI evidence cannot be verified (required workflows: Production readiness, CodeQL, Security). Health endpoint shows unverified status for this SHA. DAST correctly reported as DAST_DISABLED. All required checks must pass for exact SHA before council acceptance.",
+  "council_return_context": {
+    "repository": "Jonathan-Harris1975/jonathan-harris-website",
+    "exact_evaluated_sha": "cd95169cb075eeacdced163743318cd86d0eed13",
+    "source_council_run_id": "<REQUIRED_FROM_DISPATCHING_WORKFLOW>",
+    "source_council_run_attempt": "<REQUIRED_FROM_DISPATCHING_WORKFLOW>",
+    "council_disposition": "NOT_READY",
+    "collected_at": "2026-12-07T04:23:00Z"
+  }
+}
