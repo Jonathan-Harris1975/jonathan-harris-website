@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import ast
 import json
 import os
 import re
@@ -556,10 +557,24 @@ def build_source_ledger(discovery_meta: dict[str, Any], workbook: WorkbookInfo, 
     },
     {
       "source": "Repository sitemap.xml",
-      "count": counts.get("sitemap", 0),
-      "role": "Crawler-facing URL ledger",
-      "status": "Confirmed" if counts.get("sitemap", 0) else "Needs verification",
+      "count": counts.get("repo-sitemap", 0),
+      "role": "Source-controlled crawler URL ledger",
+      "status": "Confirmed" if counts.get("repo-sitemap", 0) else "Needs verification",
       "evidence": "Local sitemap URLs parsed from sitemap.xml.",
+    },
+    {
+      "source": "Live sitemap",
+      "count": counts.get("live-sitemap", 0),
+      "role": "Live crawler route discovery",
+      "status": "Confirmed" if counts.get("live-sitemap", 0) else "Needs verification",
+      "evidence": "Fetched from the live site's sitemap.",
+    },
+    {
+      "source": "Generated route manifest",
+      "count": counts.get("dynamic-route-manifest", 0),
+      "role": "Independent repository governance for generated routes",
+      "status": "Confirmed" if counts.get("dynamic-route-manifest", 0) else "Needs verification",
+      "evidence": "data/dynamic-route-manifest.json",
     },
     {
       "source": "Blog manifest",
@@ -642,7 +657,20 @@ def build_source_mismatches(
     })
 
   workbook_only = [entry for entry in discovered.values() if is_workbook_only_entry(entry)]
-  repo_only = [entry for entry in discovered.values() if "repo" in entry.get("sources", set()) and "workbook" not in entry.get("sources", set())]
+  # Deployed routes may be governed by the generated inventory or the checked-in sitemap.
+  # The live sitemap alone is discovery evidence, not evidence of source governance.
+  governed_sources = {"workbook", "dynamic-route-manifest", "repo-sitemap"}
+  utility_paths = {"/contact/thanks", "/contribute/thanks"}
+  verified_utilities = {
+    page.get("path") for page in pages
+    if page.get("path") in utility_paths and page.get("status") == 200 and page.get("indexability") == "noindex"
+  }
+  repo_only = [
+    entry for entry in discovered.values()
+    if "repo" in entry.get("sources", set())
+    and not (governed_sources & entry.get("sources", set()))
+    and entry.get("path") not in verified_utilities
+  ]
   if workbook_only:
     mismatches.append({
       "id": "SRC-005",
@@ -656,8 +684,8 @@ def build_source_mismatches(
     mismatches.append({
       "id": "SRC-006",
       "severity": "Medium",
-      "sources": "repository routes vs workbook",
-      "evidence": f"{len(repo_only)} repo-only URLs remain, including {', '.join(item.get('path', '') for item in repo_only[:5])}.",
+      "sources": "repository routes vs workbook, checked-in sitemap and generated manifest",
+      "evidence": f"{len(repo_only)} ungoverned repository URLs remain, including {', '.join(item.get('path', '') for item in repo_only[:5])}.",
       "impact": "Repo routes absent from workbook weaken release-grade URL governance.",
       "fix": "Add intended repo routes to workbook Pages or generated dynamic inventory.",
     })
@@ -926,6 +954,18 @@ def add_discovered(discovered: dict[str, dict[str, Any]], url: str, source: str,
   return normalised
 
 
+def governed_manifest_urls(repo_root: Path, base_url: str) -> list[str]:
+  try:
+    payload = json.loads((repo_root / "data/dynamic-route-manifest.json").read_text(encoding="utf-8"))
+  except (OSError, ValueError):
+    return []
+  routes = payload.get("routes") if isinstance(payload, dict) else None
+  return [
+    route["loc"] for route in routes
+    if isinstance(route, dict) and isinstance(route.get("loc"), str) and is_in_scope_url(route["loc"], base_url)
+  ] if isinstance(routes, list) else []
+
+
 def build_complete_inventory(base_url: str, excludes: list[str]) -> tuple[WorkbookInfo, dict[str, dict[str, Any]], dict[str, Any]]:
   workbook = load_workbook_info(find_workbook(REPO_ROOT))
   if workbook.url_count <= 0:
@@ -959,10 +999,19 @@ def build_complete_inventory(base_url: str, excludes: list[str]) -> tuple[Workbo
     )
     source_counts["workbook"] += 1
 
-  for url in local_sitemap_urls(REPO_ROOT, base_url) + fetch_live_sitemap_urls(base_url):
-    if is_in_scope_url(url, base_url) and not should_exclude(urlparse(normalise_absolute_url(url, base_url)).path, excludes):
-      add_discovered(discovered, url, "sitemap", base_url)
-      source_counts["sitemap"] += 1
+  for source, urls in (
+    ("repo-sitemap", local_sitemap_urls(REPO_ROOT, base_url)),
+    ("live-sitemap", fetch_live_sitemap_urls(base_url)),
+    ("dynamic-route-manifest", governed_manifest_urls(REPO_ROOT, base_url)),
+  ):
+    for url in urls:
+      if is_in_scope_url(url, base_url) and not should_exclude(urlparse(normalise_absolute_url(url, base_url)).path, excludes):
+        add_discovered(discovered, url, source, base_url)
+        source_counts[source] += 1
+        if source.endswith("-sitemap"):
+          # Preserve the historical aggregate for coverage consumers.
+          add_discovered(discovered, url, "sitemap", base_url)
+          source_counts["sitemap"] += 1
 
   for url in blog_manifest_urls(REPO_ROOT, base_url):
     if not should_exclude(urlparse(url).path, excludes):
@@ -2537,6 +2586,24 @@ def build_summary(
 
 # ── Repo signals ──────────────────────────────────────────────────────────────
 
+def ebook_heading_slice_limit(source: str) -> int | None:
+  """Only flag a direct slice of a heading, not unrelated list limits."""
+  try:
+    tree = ast.parse(source)
+  except SyntaxError:
+    return None
+  limits = [
+    node.slice.upper.value
+    for node in ast.walk(tree)
+    if isinstance(node, ast.Subscript) and isinstance(node.value, ast.Name)
+    and node.value.id.lower() in {"heading", "headline", "question_heading", "showcase_heading"}
+    and isinstance(node.slice, ast.Slice) and node.slice.lower is None and node.slice.step is None
+    and isinstance(node.slice.upper, ast.Constant) and type(node.slice.upper.value) is int
+    and node.slice.upper.value > 0
+  ]
+  return min(limits, default=None)
+
+
 def build_repo_signals(repo_root: Path, base_url: str) -> dict:
   """Extract repo-level signals relevant to forensic source reconciliation."""
   signals: dict[str, Any] = {}
@@ -2557,9 +2624,7 @@ def build_repo_signals(repo_root: Path, base_url: str) -> dict:
   ebook_trim = None
   if ebook_pipeline.exists():
     src = ebook_pipeline.read_text(encoding="utf-8")
-    m = re.search(r'\[:(\d+)\]', src)
-    if m:
-      ebook_trim = int(m.group(1))
+    ebook_trim = ebook_heading_slice_limit(src)
   signals["ebookPipelinePath"] = "scripts/ebook_pipeline.py" if ebook_pipeline.exists() else ""
   signals["ebookPipelineTrimLimit"] = ebook_trim
 
@@ -3551,6 +3616,33 @@ def seo_analysis_is_complete(analysis: dict[str, Any] | None) -> bool:
   return bool(score_table) and bool(ranked or full_records or gap_matrix or has_summary)
 
 
+def redirect_coverage_evidence(pages: list[dict[str, Any]], base_url: str) -> dict[str, int]:
+  analysed = {normalise_discovery_url(page["url"], base_url) for page in pages
+              if is_analysed_state(page.get("coverageState", ""))}
+  result = {"podcastAliasesWithAnalysedTarget": 0, "podcastAliasesWithoutAnalysedTarget": 0,
+            "bookPurchaseRedirectsObserved": 0, "bookPurchaseDestinationsUnverified": 0,
+            "bookPurchaseDestinationsHttpSuccess": 0, "bookPurchaseDestinationsHttpFailure": 0,
+            "intentionalUtilityNoindex": 0}
+  for page in pages:
+    state = page.get("coverageState")
+    status = page.get("status") or 0
+    if page.get("pageType") == "podcast episode" and state == "Excluded as redirected/canonicalised":
+      target = normalise_discovery_url(page.get("finalUrl") or page["url"], base_url)
+      key = "podcastAliasesWithAnalysedTarget" if target in analysed else "podcastAliasesWithoutAnalysedTarget"
+      result[key] += 1
+    if page.get("pageType") == "book buy-now path" and state == "Excluded as redirected to external destination":
+      result["bookPurchaseRedirectsObserved"] += 1
+      if 200 <= status < 300:
+        result["bookPurchaseDestinationsHttpSuccess"] += 1
+      elif status in {404, 410}:
+        result["bookPurchaseDestinationsHttpFailure"] += 1
+      else:
+        result["bookPurchaseDestinationsUnverified"] += 1
+    if page.get("path") in {"/contact/thanks", "/contribute/thanks"} and status == 200 and page.get("indexability") == "noindex":
+      result["intentionalUtilityNoindex"] += 1
+  return result
+
+
 def main() -> int:
   global args
   args = parse_args()
@@ -3563,6 +3655,7 @@ def main() -> int:
   coverage_rows = family_coverage(pages)
   validate_full_coverage(coverage_rows)
   repo_signals = build_repo_signals(REPO_ROOT, base_url)
+  repo_signals["redirectAndUtilityCoverage"] = redirect_coverage_evidence(pages, base_url)
   family_diagnostics = build_family_diagnostics(pages)
   issues = collect_issues(pages, discovered, repo_signals=repo_signals, family_diagnostics=family_diagnostics)
   template_annex = build_template_annex(pages)

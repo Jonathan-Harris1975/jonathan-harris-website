@@ -125,6 +125,44 @@ class SeoAeoGeoForensicWorkflowTests(unittest.TestCase):
     mismatches = audit.build_source_mismatches(discovered, [], type("Workbook", (), {})(), {})
     self.assertNotIn("SRC-005", {item["id"] for item in mismatches})
 
+  def test_heading_detector_does_not_mistake_tag_count_for_truncation(self):
+    self.assertIsNone(audit.ebook_heading_slice_limit("tags = book.get('tags', [])[:5]"))
+    self.assertEqual(audit.ebook_heading_slice_limit("heading = heading[:70]"), 70)
+
+  def test_generated_governance_and_noindex_utility_are_not_missing_workbook_routes(self):
+    found = {
+      "bundle": {"path": "/bundles/example", "sources": {"repo", "dynamic-route-manifest"}},
+      "entry": {"path": "/example", "sources": {"repo", "repo-sitemap"}},
+      "thanks": {"path": "/contact/thanks", "sources": {"repo"}},
+      "missing": {"path": "/ungoverned", "sources": {"repo", "live-sitemap"}},
+    }
+    pages = [{"path": "/contact/thanks", "status": 200, "indexability": "noindex"}]
+    mismatches = audit.build_source_mismatches(found, pages, type("Workbook", (), {})(), {})
+    evidence = next(row["evidence"] for row in mismatches if row["id"] == "SRC-006")
+    self.assertIn("1 ungoverned repository URLs", evidence)
+    self.assertIn("/ungoverned", evidence)
+    self.assertNotIn("/contact/thanks", evidence)
+
+  def test_alias_coverage_separates_verified_target_rate_limit_and_missing_target(self):
+    base = "https://example.test"
+    def url(path):
+      return base + path
+    pages = [
+      {"url": url("/podcast/episodes/current/"), "coverageState": "Fully analysed"},
+      {"url": url("/podcast/old"), "pageType": "podcast episode", "finalUrl": url("/podcast/episodes/current/"),
+       "coverageState": "Excluded as redirected/canonicalised", "status": 200},
+      {"url": url("/podcast/broken"), "pageType": "podcast episode", "finalUrl": url("/podcast/episodes/unknown/"),
+       "coverageState": "Excluded as redirected/canonicalised", "status": 404},
+      {"url": url("/ebooks/book/buy-now"), "pageType": "book buy-now path",
+       "coverageState": "Excluded as redirected to external destination", "status": 429},
+    ]
+    result = audit.redirect_coverage_evidence(pages, base)
+    self.assertEqual(result["podcastAliasesWithAnalysedTarget"], 1)
+    self.assertEqual(result["podcastAliasesWithoutAnalysedTarget"], 1)
+    self.assertEqual(result["bookPurchaseRedirectsObserved"], 1)
+    self.assertEqual(result["bookPurchaseDestinationsUnverified"], 1)
+    self.assertEqual(result["bookPurchaseDestinationsHttpFailure"], 0)
+
   def test_shared_json_writer_serialises_sets_deterministically(self):
     with tempfile.TemporaryDirectory() as tmp:
       path = audit.write_json(Path(tmp) / "report.json", {"sources": {"workbook", "repo"}})
