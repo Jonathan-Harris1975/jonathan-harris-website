@@ -1918,7 +1918,7 @@ def build_report(
   overall_geo = round(mean(page["scores"]["geo"] / 20 * 100 for page in score_pages)) if score_pages else 0
   overall_entity = round(mean(page["scores"]["entity"] / 10 * 100 for page in score_pages)) if score_pages else 0
   conversion_pages = [page for page in score_pages if page["pageType"] in {"lead generation", "comparison", "book hub", "book page", "service / product"}]
-  overall_conversion = round(mean((page["scores"]["conversion"] / 5 * 100) if page["scores"]["conversion"] else 100 for page in conversion_pages)) if conversion_pages else 0
+  overall_conversion = round(mean(page["scores"]["conversion"] / 5 * 100 for page in conversion_pages)) if conversion_pages else 0
 
   family_rows = "".join(
     f"<tr><td>{row['pageType']}</td><td>{row['discovered']}</td><td>{row['analysed']}</td>"
