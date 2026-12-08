@@ -12,12 +12,11 @@ Example shape only; use real totals for the exact dates and production property,
   "sources": {
     "searchConsole": {"provider":"google-search-console","metrics":{"clicks":100,"impressions":5000}},
     "analytics": {"provider":"site-analytics","metrics":{"sessions":250,"conversionEvents":12}},
-    "sales": {"provider":"sales-export","metrics":{"orders":7}},
     "fieldCoreWebVitals": {"provider":"crux-field-export","metrics":{"lcpMsP75":2400,"inpMsP75":180,"clsP75":0.07}}
   }
 }
 ~~~
 
-Counts must be non-negative integers. Field data is origin-level 75th-percentile, not Lighthouse or lab data. If the provider's observation window is not the named window, omit that source rather than relabel it; don't average percentiles. Specify the same conversion-event definitions across months outside the export, and don't treat click-through paths or analytics events as proof of sales. These are supplied measurements, not independent API verification or causal attribution.
+Counts must be non-negative integers. Field data is origin-level 75th-percentile, not Lighthouse or lab data. If the provider's observation window is not the named window, omit that source rather than relabel it; don't average percentiles. Specify the same conversion-event definitions across months outside the export, and don't treat click-through paths or analytics events as proof of sales. These are supplied measurements, not independent API verification or causal attribution. KDP publication, pricing, sales, revenue and order data are outside this audit. A legacy sales source is ignored and never forwarded.
 
 The Digital Growth stage publishes validated `measuredEvidence` in its report. Source statuses distinguish available, partial, missing, invalid, unavailable, and not configured. A real zero remains zero, but a missing metric must be left unscored. Optional data does not control crawl completion. The SEO/AEO/GEO crawl still audits technical and citation readiness, not observed answer-engine citations.
