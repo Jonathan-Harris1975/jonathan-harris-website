@@ -46,7 +46,8 @@ class WebsiteMeasurementsTests(unittest.TestCase):
     }))
     self.assertEqual(value["sources"]["searchConsole"]["metrics"]["clicks"], 0)
     self.assertEqual(value["sources"]["analytics"]["status"], "partial")
-    self.assertEqual(value["sources"]["sales"], {"status": "missing"})
+    self.assertNotIn("sales", value["sources"])
+    self.assertNotIn("salesDataSupplied", evidence.legacy_measurement_flags(value))
     self.assertEqual(value["sources"]["fieldCoreWebVitals"]["status"], "available")
     self.assertEqual(value["generativeCitations"]["status"], "not_measured")
     self.assertFalse(evidence.legacy_measurement_flags(value)["analyticsExportSupplied"])
@@ -63,6 +64,14 @@ class WebsiteMeasurementsTests(unittest.TestCase):
                       {**self.doc({}), "period": {**PERIOD, "start": "2025-01-01"}},
                       self.doc({"rawRows": [{"private": "must not be forwarded"}]})]:
       self.assertTrue(all(row == {"status": "invalid"} for row in self.run_input(malformed)["sources"].values()))
+
+  def test_legacy_sales_input_is_not_forwarded_or_scored(self):
+    value = self.run_input(self.doc({
+      "sales": {"provider": "sales-export", "metrics": {"orders": 123}},
+      "analytics": {"provider": "site-analytics", "metrics": {"sessions": 42, "conversionEvents": 1}},
+    }))
+    self.assertNotIn("sales", value["sources"])
+    self.assertEqual(value["sources"]["analytics"]["status"], "available")
 
   def test_missing_invalid_unavailable_and_nonproduction(self):
     for data, expected in [(Missing(), "missing"), (OSError(), "unavailable"), (b"{" * 17000, "invalid"),
