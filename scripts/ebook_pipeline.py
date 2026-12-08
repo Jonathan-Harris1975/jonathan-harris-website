@@ -1285,6 +1285,7 @@ def parse_master_sheet(
         "asin": "asin",
         "amazon ebook page count": "pages",
         "publication date": "datePublished",
+        "source modification date": "sourceDateModified",
         "book url": "book_url",
         "buy now url": "buy_route_full",
         "redirect url": "buy_url",
@@ -3091,6 +3092,21 @@ def build_default_faq(book: Dict[str, Any]) -> List[Dict[str, Any]]:
     ]
 
 
+def latest_catalogue_date(*values: Any, imported_at: dt.datetime | None) -> str:
+    """Use only actual governed dates, not the time a catalogue was rebuilt."""
+    candidates = []
+    for value in values:
+        raw = clean_paragraph(value)
+        try:
+            parsed = dt.datetime.fromisoformat(raw.replace("Z", "+00:00"))
+        except ValueError:
+            continue
+        parsed = parsed.replace(tzinfo=parsed.tzinfo or dt.timezone.utc).astimezone(dt.timezone.utc)
+        if imported_at is None or parsed <= imported_at:
+            candidates.append((parsed, raw))
+    return max(candidates)[1] if candidates else ""
+
+
 def build_master_from_workbook(workbook_path: Path, *, preserve_description: bool = False) -> List[Dict[str, Any]]:
     order, workbook_map, workbook_content = parse_workbook(workbook_path, sanitise_content=False)
     if not order:
@@ -3216,9 +3232,19 @@ def build_master_from_workbook(workbook_path: Path, *, preserve_description: boo
         for item in (read_json(MASTER_PATH, default=[]) or [])
         if isinstance(item, dict) and clean_paragraph(item.get("slug"))
     }
+    imported_at = parse_timestamp(build_timestamp)
     for record in records:
         existing = existing_master.get(record["slug"])
-        if existing and {k: v for k, v in existing.items() if k != "dateModified"} == {k: v for k, v in record.items() if k != "dateModified"}:
+        if preserve_description:
+            # A fresh hosted build can import the same D1 values repeatedly.
+            # Neither a new process nor a bootstrap-to-D1 source change is an edit.
+            record["dateModified"] = latest_catalogue_date(
+                workbook_map[record["slug"]].get("sourceDateModified"),
+                (existing or {}).get("dateModified"),
+                record.get("datePublished"),
+                imported_at=imported_at,
+            )
+        elif existing and {k: v for k, v in existing.items() if k != "dateModified"} == {k: v for k, v in record.items() if k != "dateModified"}:
             record["dateModified"] = clean_paragraph(existing.get("dateModified")) or build_timestamp
         else:
             record["dateModified"] = build_timestamp
@@ -4751,7 +4777,7 @@ def load_podcast_route_registry(generated_lastmod: str) -> List[Dict[str, str]]:
     return []
 
 
-def load_bundle_dynamic_routes(generated_lastmod: str) -> List[Dict[str, str]]:
+def load_bundle_dynamic_routes() -> List[Dict[str, str]]:
     path = DATA_DIR / "ebook-bundles.json"
     if not path.exists():
         return []
@@ -4764,7 +4790,7 @@ def load_bundle_dynamic_routes(generated_lastmod: str) -> List[Dict[str, str]]:
         family="bundle-index",
         title="Curated AI eBook reading paths",
         path="/bundles/",
-        lastmod=normalise_lastmod(generated_lastmod),
+        lastmod=latest_catalogue_date(payload.get("last_reviewed"), imported_at=None) if isinstance(payload, dict) else "",
         source="generated-html",
         repo_path="bundles/index.html",
         summary="Curated three-book AI reading paths from the Jonathan Harris catalogue.",
@@ -4781,7 +4807,7 @@ def load_bundle_dynamic_routes(generated_lastmod: str) -> List[Dict[str, str]]:
             family="book-bundle",
             title=title,
             path=f"/bundles/{slug}/",
-            lastmod=normalise_lastmod(generated_lastmod),
+            lastmod=latest_catalogue_date(bundle.get("last_reviewed"), imported_at=None),
             source="generated-html",
             repo_path=f"bundles/{slug}/index.html",
             summary=clean_paragraph(bundle.get("summary", "")),
@@ -4905,7 +4931,7 @@ def build_dynamic_route_entries(books: List[Dict[str, Any]]) -> List[Dict[str, s
     generated_lastmod = normalise_lastmod(governed_generated_utc(books))
     routes = [
         *load_static_discovery_routes(generated_lastmod),
-        *load_bundle_dynamic_routes(generated_lastmod),
+        *load_bundle_dynamic_routes(),
         *load_book_preview_dynamic_routes(books, generated_lastmod),
         *load_growth_asset_routes(generated_lastmod),
         *load_blog_dynamic_routes(generated_lastmod),

@@ -78,14 +78,17 @@ NAV_TOGGLE = ".jh-hamburger"
 MOBILE_NAV = "#jh-mobile-nav"
 MOBILE_NAV_BREAKPOINT = 1100
 PRIMARY_CTA_SELECTORS = [
-  ".jh-mobile-nav__cta",
-  ".jh-topnav__cta",
+  "main .hero a.button[href]",
+  "main a.button[href='/book-finder/']",
+  "main a.button[href^='/ebooks/']:not([href$='/buy-now'])",
   "main a[href^='/ebooks/']",
   "main a[href^='/newsletter']",
   "main a[href^='/contact']",
   "main a[href*='amazon.']",
   "main button[type='submit']",
   "main input[type='submit']",
+  ".jh-mobile-nav__cta",
+  ".jh-topnav__cta",
 ]
 INTERACTIVE_SELECTORS = "a, button, input, textarea, select, summary, [role='button'], [tabindex='0']"
 TEXT_SELECTORS = "p, li, h1, h2, h3, h4, label, a, button, small, figcaption"
@@ -542,9 +545,11 @@ def inspect_accessibility(page: Any) -> tuple[str, dict[str, Any]]:
         const rect = el.getBoundingClientRect();
         return style.display !== 'none' && style.visibility !== 'hidden' && rect.width > 0 && rect.height > 0;
       };
-      const text = (el) => (el.textContent || '').replace(/\s+/g, ' ').trim();
+      const text = (el) => (el?.textContent || '').replace(/\s+/g, ' ').trim();
       const accessibleName = (el) => (
+        (el.getAttribute('aria-labelledby') || '').split(/\s+/).map(id => text(document.getElementById(id))).join(' ').trim() ||
         el.getAttribute('aria-label') ||
+        Array.from(el.labels || []).map(text).filter(Boolean).join(' ') ||
         el.getAttribute('title') ||
         el.getAttribute('alt') ||
         text(el)

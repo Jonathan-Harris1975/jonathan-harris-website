@@ -40,6 +40,7 @@ SHEET_FIELDS = [
     ("ASIN", "asin"),
     ("Amazon ebook page count", "pages"),
     ("Publication date", "datePublished"),
+    ("Source modification date", "dateModified"),
     ("Book URL", "book_url"),
     ("Buy now URL", "buy_route_full"),
     ("Redirect URL", "buy_url"),
