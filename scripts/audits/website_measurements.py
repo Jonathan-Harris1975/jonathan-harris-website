@@ -14,7 +14,6 @@ SCHEMA = "website-measurements/v1"
 METRICS = {
   "searchConsole": ("google-search-console", {"clicks": (int, 10**12), "impressions": (int, 10**12)}),
   "analytics": ("site-analytics", {"sessions": (int, 10**12), "conversionEvents": (int, 10**12)}),
-  "sales": ("sales-export", {"orders": (int, 10**12)}),
   "fieldCoreWebVitals": ("crux-field-export", {"lcpMsP75": (float, 120000), "inpMsP75": (float, 120000), "clsP75": (float, 100)}),
 }
 
@@ -33,10 +32,12 @@ def _empty(period, status):
 def _validate(payload, period):
   if (not isinstance(payload, dict) or set(payload) != {"schemaVersion", "origin", "period", "sources"}
       or payload["schemaVersion"] != SCHEMA or payload["origin"] != ORIGIN or payload["period"] != period
-      or not isinstance(payload["sources"], dict) or set(payload["sources"]) - METRICS.keys()):
+      or not isinstance(payload["sources"], dict) or set(payload["sources"]) - (METRICS.keys() | {"sales"})):
     return _empty(period, "invalid")
   result = _empty(period, "missing")
   for kind, value in payload["sources"].items():
+    if kind == "sales":
+      continue  # Legacy input is deliberately excluded from website evidence.
     provider, limits = METRICS[kind]
     metrics = value.get("metrics") if isinstance(value, dict) else None
     valid = (isinstance(value, dict) and set(value) == {"provider", "metrics"} and value["provider"] == provider
@@ -95,7 +96,7 @@ def load_website_measurements(client_factory, bucket, base_url, *, now=None):
 def legacy_measurement_flags(evidence):
   sources = evidence["sources"]
   return {name: sources[kind]["status"] == "available" for name, kind in (
-    ("analyticsExportSupplied", "analytics"), ("salesDataSupplied", "sales"),
+    ("analyticsExportSupplied", "analytics"),
     ("searchConsoleExportSupplied", "searchConsole"), ("fieldCwvExportSupplied", "fieldCoreWebVitals"))}
 
 
