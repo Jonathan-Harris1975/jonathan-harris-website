@@ -3,7 +3,6 @@
 
 import functools
 import http.server
-import re
 import threading
 import unittest
 from pathlib import Path
@@ -41,13 +40,13 @@ class HamburgerNavigationTest(unittest.TestCase):
                 self.assertTrue(response.ok)
 
                 anchor = page.locator("[data-jh-header-reveal-anchor]")
-                header = page.locator(".jh-header").first
+                revealed_header = page.locator(".jh-header").first.and_(page.locator(".is-visible"))
 
                 def reveal_header():
                     anchor.evaluate(
                         "(element) => window.scrollTo(0, element.getBoundingClientRect().bottom + scrollY + 20)"
                     )
-                    expect(header).to_have_class(re.compile(r"\bis-visible\b"))
+                    revealed_header.wait_for(state="attached", timeout=5000)
 
                 reveal_header()
                 hamburger = page.locator(".jh-hamburger").first
@@ -93,7 +92,7 @@ class HamburgerNavigationTest(unittest.TestCase):
                 expect_menu(opened=True)
                 # The hero-aware header must close the live button, not a detached copy.
                 page.evaluate("window.scrollTo(0, 0)")
-                expect(header).not_to_have_class(re.compile(r"\bis-visible\b"))
+                revealed_header.wait_for(state="detached", timeout=5000)
                 expect_menu(opened=False)
                 reveal_header()
 
