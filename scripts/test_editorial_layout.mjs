@@ -54,3 +54,13 @@ test("final editorial polish uses theme tokens and retains visible keyboard focu
   assert.equal(budget.site_css_max_bytes, 163840, "Keep the approved 160 KiB ceiling");
   assert.ok(Buffer.byteLength(css, "utf8") <= budget.site_css_max_bytes, "Site CSS budget must remain bounded");
 });
+
+test("the initial privacy notice leaves room for navigation and keeps all consent controls reachable", () => {
+  const notice = css.match(/body \.cky-consent-container\.cky-box-top-left\{([^}]+)\}/)?.[1] || "";
+  assert.match(notice, /top:auto!important/);
+  assert.match(notice, /bottom:max\(8px,env\(safe-area-inset-bottom\)\)!important/);
+  assert.match(notice, /max-height:48dvh;overflow:auto/);
+  assert.doesNotMatch(notice, /display:\s*none|visibility:\s*hidden|pointer-events:\s*none/);
+  assert.match(css, /\.footer-badges a\{[^}]*min-height:44px[^}]*font-size:\.9rem/);
+  assert.match(css, /body\.jh-page-404 \.jh-header \.jh-brand\{min-height:44px\}/);
+});

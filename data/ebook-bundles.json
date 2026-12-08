@@ -1,8 +1,10 @@
 {
   "schema_version": 1,
+  "last_reviewed": "2026-06-22",
   "bundles": [
     {
       "slug": "ai-at-work",
+      "last_reviewed": "2026-06-22",
       "title": "AI at Work: Three-Book Reading Path",
       "summary": "A three-book route through the job shift, practical AI agents, and AI literacy for modern workplaces.",
       "books": [
@@ -13,6 +15,7 @@
     },
     {
       "slug": "ai-health-and-care",
+      "last_reviewed": "2026-06-22",
       "title": "AI in Health and Care: Three-Book Reading Path",
       "summary": "A practical reading path across healthcare diagnosis, pharmaceuticals, and veterinary medicine.",
       "books": [
@@ -23,6 +26,7 @@
     },
     {
       "slug": "ai-mobility-and-logistics",
+      "last_reviewed": "2026-06-22",
       "title": "AI in Mobility and Logistics: Three-Book Reading Path",
       "summary": "Three perspectives on AI in aviation, logistics, and high-speed transport decision-making.",
       "books": [
@@ -34,6 +38,7 @@
     },
     {
       "slug": "ai-in-regulated-industries",
+      "last_reviewed": "2026-06-22",
       "title": "AI in Regulated Industries: Law, Finance and Healthcare",
       "summary": "A three-book route through AI where evidence, oversight, risk and accountability matter most.",
       "books": [
