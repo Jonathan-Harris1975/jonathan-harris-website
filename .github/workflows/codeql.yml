@@ -14,10 +14,6 @@ jobs:
   analyze:
     name: Analyze (${{ matrix.language }})
     runs-on: ubuntu-latest
-    # Use the full query suite on Python PRs: CodeQL 2.27.6 can exhaust
-    # its tuple space in the diff-informed regex query. The alert gate stays required.
-    env:
-      CODEQL_ACTION_DIFF_INFORMED_QUERIES: ${{ github.event_name == 'pull_request' && matrix.language == 'python' && 'false' || '' }}
     permissions:
       security-events: write
       packages: read
