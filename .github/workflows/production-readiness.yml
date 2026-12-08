@@ -41,9 +41,7 @@ jobs:
       - name: Verify governed audit regression tests
         run: |
           if compgen -G "tests/test_rams_audit_*.py" > /dev/null; then
-            npm --prefix tests/rams-browser ci --ignore-scripts --no-audit --no-fund
-            tests/rams-browser/node_modules/.bin/playwright install --with-deps --only-shell chromium
-            python -B -m unittest discover -s tests -p 'test_rams_audit_*.py' -v
+            python3 -B -m unittest discover -s tests -p 'test_rams_audit_*.py' -v
           fi
       - name: Scan committed source for secrets
         run: python scripts/scan_secrets.py

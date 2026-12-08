@@ -35,7 +35,8 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 <!-- End Google Tag Manager (noscript) -->
 <a class="skip-link" href="#main">Skip to main content</a>
 
-<header aria-label="Primary site header" class="jh-header" id="site-primary-nav" role="banner">
+<!-- The newer mobile-nav controller owns this homepage button. Keep the original node for hero header events. -->
+<header aria-label="Primary site header" class="jh-header" data-jh-mobile-nav-wired="1" id="site-primary-nav" role="banner">
 <div class="jh-header__inner">
 <a aria-label="Jonathan Harris – home" class="jh-brand" href="/">
 <span aria-hidden="true" class="jh-logo-wrap">
@@ -67,7 +68,7 @@ height="0" width="0" style="display:none;visibility:hidden"></iframe></noscript>
 </ul>
 </nav>
 <a class="jh-header__quick-link" href="/blog/">Blog</a>
-<button type="button" data-jh-mobile-menu-toggle="" aria-controls="jh-mobile-nav" aria-expanded="false" aria-label="Open navigation menu" class="jh-hamburger"><svg aria-hidden="true" fill="none" focusable="false" height="20" stroke="currentColor" stroke-linecap="round" stroke-width="2.5" viewbox="0 0 24 24" width="20" xmlns="http://www.w3.org/2000/svg"><line x1="3" x2="21" y1="6" y2="6"></line><line x1="3" x2="21" y1="12" y2="12"></line><line x1="3" x2="21" y1="18" y2="18"></line></svg> <span class="jh-hamburger__label">Menu</span></button>
+<button type="button" data-jh-mux-nav-controller="2026d" data-jh-mobile-menu-toggle="" aria-controls="jh-mobile-nav" aria-expanded="false" aria-label="Open navigation menu" class="jh-hamburger"><svg aria-hidden="true" fill="none" focusable="false" height="20" stroke="currentColor" stroke-linecap="round" stroke-width="2.5" viewbox="0 0 24 24" width="20" xmlns="http://www.w3.org/2000/svg"><line x1="3" x2="21" y1="6" y2="6"></line><line x1="3" x2="21" y1="12" y2="12"></line><line x1="3" x2="21" y1="18" y2="18"></line></svg> <span class="jh-hamburger__label">Menu</span></button>
 </div>
 <nav aria-label="Mobile navigation" class="jh-mobile-nav" hidden="" id="jh-mobile-nav">
 <a aria-label="Jonathan Harris – home" class="jh-mobile-nav__brand" href="/">

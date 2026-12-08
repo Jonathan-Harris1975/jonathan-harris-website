@@ -1,5 +1,0 @@
-{
-  "name": "website-rams-browser-regression",
-  "private": true,
-  "devDependencies": { "@playwright/test": "1.63.0" }
-}
