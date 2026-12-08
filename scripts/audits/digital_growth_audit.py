@@ -322,7 +322,7 @@ def heuristic_issues(pages: list[dict[str, Any]]) -> list[dict[str, Any]]:
       return (path == expected or path.startswith(expected + "/")
               or (path == home.path.rstrip("/") and fragment_matches))
 
-    for term, objective in (("newsletter", "Newsletter Sign-Up Rate"), ("podcast", "Podcast Click-Throughs"), ("ebook", "Ebook Sales Maximisation")):
+    for term, objective in (("newsletter", "Newsletter Sign-Up Rate"), ("podcast", "Podcast Click-Throughs"), ("ebook", "Website ebook discovery and CTA continuity")):
       if term not in cta_text and not any(matches_destination(item, term) for item in ctas):
         issues.append({
           "issueId": f"DG-H-{len(issues)+1:03d}",
