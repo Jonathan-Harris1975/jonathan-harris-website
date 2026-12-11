@@ -6,7 +6,7 @@
       "slug": "workplace-ai-literacy",
       "title": "Workplace AI literacy: what staff and managers actually need to know",
       "summary": "A source-backed guide to practical AI literacy at work: understanding capabilities, checking outputs, handling data, knowing when human judgement matters and documenting how staff are prepared for the systems they use.",
-      "last_reviewed": "2026-07-25",
+      "last_reviewed": "2026-12-11",
       "questions": [
         {
           "q": "What is workplace AI literacy?",
@@ -18,7 +18,7 @@
         },
         {
           "q": "Why does AI literacy matter now?",
-          "a": "AI is moving from occasional experiments into ordinary workplace software, while legal and governance expectations are becoming more explicit. The European Commission says Article 4 of the EU AI Act requires sufficient AI literacy for people dealing with AI systems on behalf of providers and deployers. UK research also identifies limited AI skills and expertise as a recurring barrier to adoption."
+          "a": "Under amended Article 4 of the EU AI Act, providers and deployers in scope must support AI literacy for staff and others who operate or use AI systems on their behalf. Measures should suit the people, systems and context. Organisations need not guarantee a particular level for each person. Separate training duties for human oversight of high-risk AI systems still apply. UK research identifies limited AI skills and expertise as a barrier to adoption."
         },
         {
           "q": "What is the non-obvious risk?",
@@ -33,6 +33,15 @@
             "title": "AI Literacy - Questions & Answers",
             "publication_date": "2025-11-19",
             "url": "https://digital-strategy.ec.europa.eu/en/faqs/ai-literacy-questions-answers"
+          }
+        },
+        {
+          "claim": "The amendment that entered into force on 27 July 2026 retains the duty to support AI literacy, but does not require guaranteeing a particular level for any individual.",
+          "source": {
+            "organisation": "European Parliament and Council of the European Union",
+            "title": "Regulation (EU) 2026/1744 (Digital Omnibus on AI)",
+            "publication_date": "2026-07-24",
+            "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32026R1744"
           }
         },
         {
@@ -61,6 +70,12 @@
           "title": "AI Literacy - Questions & Answers",
           "publication_date": "2025-11-19",
           "url": "https://digital-strategy.ec.europa.eu/en/faqs/ai-literacy-questions-answers"
+        },
+        {
+          "organisation": "European Parliament and Council of the European Union",
+          "title": "Regulation (EU) 2026/1744 (Digital Omnibus on AI)",
+          "publication_date": "2026-07-24",
+          "url": "https://eur-lex.europa.eu/legal-content/EN/TXT/?uri=CELEX%3A32026R1744"
         },
         {
           "organisation": "Department for Science, Innovation and Technology",
