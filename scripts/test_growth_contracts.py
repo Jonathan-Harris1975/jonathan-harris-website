@@ -271,16 +271,19 @@ def main()->int:
     )
     check(
         'open.spotify.com/show/4NluRPjuAIGK59vVf7GcoF' in podcast
-        and 'spotify.com/embed' not in podcast
         and 'data-spotify-load' not in podcast,
-        'podcast page should use the platform link rather than a duplicate Spotify embed',
+        'podcast page should retain platform links alongside its playable Spotify embed',
     )
     check(
-        podcast.count('https://elfsightcdn.com/platform.js') == 1
-        and podcast.count('elfsight-app-76cc65a0-0bcf-4dc0-ad36-1046c5a20e3d') == 1,
-        'podcast page must contain exactly one governed Elfsight six-episode player',
+        'apps.elfsight.com/widget/' not in podcast
+        and '<!-- Elfsight Podcast Player | Podcast Player -->' in podcast
+        and podcast.count('https://elfsightcdn.com/platform.js') == 1
+        and podcast.count('elfsight-app-76cc65a0-0bcf-4dc0-ad36-1046c5a20e3d') == 1
+        and 'data-elfsight-app-lazy' in podcast
+        and 'class="podcast-player-frame"' not in podcast,
+        'podcast page must contain the supplied Elfsight player block without the obsolete iframe',
     )
-    check(re.search(r'<details[^>]*class=["\'][^"\']*podcast-archive-widget', podcast, re.I) is None,'Elfsight player must remain visible rather than hidden inside a disclosure')
+    check(re.search(r'<details[^>]*class=["\'][^"\']*podcast-archive-widget', podcast, re.I) is None,'podcast player must remain visible rather than hidden inside a disclosure')
     check('podcast-player-card' not in podcast and 'GROWTH:PODCAST-TOPICS' not in podcast,'duplicate podcast player/topic furniture remains')
     check((ROOT/'functions'/'podcast'/'index.js').exists(),'exact /podcast/ Pages Function route is missing')
     check('data-podcast-platform="spotify"' in podcast and 'data-podcast-platform="apple"' in podcast and 'data-podcast-platform="rss"' in podcast,'podcast platform click markers are missing')

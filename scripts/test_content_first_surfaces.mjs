@@ -68,12 +68,13 @@ test("newsletter and podcast embeds survive shared editorial polish", () => {
   assert.match(newsletter, /id="JotFormIFrame-262733359026055"/);
   assert.match(newsletter, /href="\/downloads\/ai-glossary-cheat-sheet/);
   assert.match(css, /body\.page-newsletter main \.newsletter-page-shell/);
-  assert.match(podcast, /class="podcast-player-frame"/);
+  assert.match(podcast, /<!-- Elfsight Podcast Player \| Podcast Player -->/);
+  assert.match(podcast, /src="https:\/\/elfsightcdn\.com\/platform\.js"/);
+  assert.match(podcast, /class="elfsight-app-76cc65a0-0bcf-4dc0-ad36-1046c5a20e3d" data-elfsight-app-lazy/);
+  assert.doesNotMatch(podcast, /apps\.elfsight\.com\/widget\//);
+  assert.doesNotMatch(podcast, /class="podcast-player-frame"/);
   assert.match(podcast, /data-podcast-latest-server/);
-  assert.match(css, /body\.page-podcast \.podcast-player-frame\{height:840px\}/);
-});
-
-test("new design consumes existing theme tokens and honours reduced motion", () => {
+});test("new design consumes existing theme tokens and honours reduced motion", () => {
   const marker = "JH-PUBLICATION-SURFACES-2026";
   const at = css.indexOf(marker);
   assert.ok(at >= 0, "Publication design section missing");
