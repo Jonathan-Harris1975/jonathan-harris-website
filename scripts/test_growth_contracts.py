@@ -275,10 +275,13 @@ def main()->int:
         'podcast page should retain platform links alongside its playable Spotify embed',
     )
     check(
-        podcast.count('https://open.spotify.com/embed/show/4NluRPjuAIGK59vVf7GcoF') == 1
-        and 'apps.elfsight.com/widget/' not in podcast
-        and 'elfsight-app-76cc65a0-0bcf-4dc0-ad36-1046c5a20e3d' not in podcast,
-        'podcast page must contain one Spotify show player and no broken Elfsight widget',
+        'apps.elfsight.com/widget/' not in podcast
+        and '<!-- Elfsight Podcast Player | Podcast Player -->' in podcast
+        and podcast.count('https://elfsightcdn.com/platform.js') == 1
+        and podcast.count('elfsight-app-76cc65a0-0bcf-4dc0-ad36-1046c5a20e3d') == 1
+        and 'data-elfsight-app-lazy' in podcast
+        and 'class="podcast-player-frame"' not in podcast,
+        'podcast page must contain the supplied Elfsight player block without the obsolete iframe',
     )
     check(re.search(r'<details[^>]*class=["\'][^"\']*podcast-archive-widget', podcast, re.I) is None,'podcast player must remain visible rather than hidden inside a disclosure')
     check('podcast-player-card' not in podcast and 'GROWTH:PODCAST-TOPICS' not in podcast,'duplicate podcast player/topic furniture remains')
