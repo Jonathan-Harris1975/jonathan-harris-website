@@ -571,15 +571,17 @@ def run_growth_surface_checks(*, timeout: float) -> list[PageResult]:
             failures.append("no server-visible current episode card was returned")
         if re.search(r"Latest episode details are temporarily unavailable|loading current episode|Loading the latest Turing", pod.body, re.I):
             failures.append("podcast placeholder copy is still being served")
-        if "elfsight-app-76cc65a0-0bcf-4dc0-ad36-1046c5a20e3d" not in pod.body or "https://elfsightcdn.com/platform.js" not in pod.body:
-            failures.append("Elfsight six-episode player is missing")
+        if "https://open.spotify.com/embed/show/4NluRPjuAIGK59vVf7GcoF" not in pod.body:
+            failures.append("Spotify show player is missing")
+        if "apps.elfsight.com/widget/" in pod.body or "elfsight-app-76cc65a0-0bcf-4dc0-ad36-1046c5a20e3d" in pod.body:
+            failures.append("broken Elfsight player is still being served")
         if re.search(r'<details[^>]*class=["\'][^"\']*podcast-archive-widget', pod.body, re.I):
-            failures.append("Elfsight player is still hidden inside a disclosure")
+            failures.append("Podcast player is still hidden inside a disclosure")
         results.append(PageResult(
             "Podcast crawlable contract",
             not failures,
             (
-                "Podcast returns current crawlable episodes plus the visible six-episode player"
+                "Podcast returns current crawlable episodes plus the playable Spotify show player"
                 if not failures
                 else "Podcast crawlable contract failed"
             ),
