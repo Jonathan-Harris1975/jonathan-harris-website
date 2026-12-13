@@ -869,9 +869,25 @@ class RoutineDependencyAdmissionTests(unittest.TestCase):
         self.assertFalse(requirements_update(old, new.replace("1.3.0", "1.2.3")))
         self.assertFalse(requirements_update(old, "example==1.3.0\n"))
         self.assertTrue(requirements_update("litellm==1.103.2\n", "litellm==1.104.0\n"))
+        self.assertTrue(requirements_update("example==2.9.0.post0\n", "example==2.9.0.post0\n"))
+        self.assertFalse(requirements_update("example==2.9.0.post0\n", "example==2.9.0.post1\n"))
+        with self.assertRaises(ValueError):
+            requirements_update("example==2.9.0\n", "example==banana\n")
         self.assertFalse(requirements_update(old, new + "extra==1.0.0\n"))
         with self.assertRaises(ValueError):
             requirements_update(old, new + "--index-url https://example.com\n")
+
+    def test_python_direct_inputs_must_match_resulting_locks(self):
+        from routine_dependency_admission import requirements_match_lock
+        direct = "requests==2.1.0\nuvicorn[standard]==1.4.0\n"
+        matching = "requests==2.1.0\nuvicorn[standard]==1.4.0\nurllib3==2.1.0\n"
+        stale_direct = matching.replace("requests==2.1.0", "requests==2.0.0")
+        self.assertTrue(requirements_match_lock([direct], matching))
+        self.assertFalse(requirements_match_lock([direct], stale_direct))
+        self.assertFalse(requirements_match_lock(["requests==2.0.0\n"], matching))
+        self.assertTrue(requirements_match_lock(
+            ["requests==2.1.0\n", "pytest==9.0.0\n"],
+            matching + "pytest==9.0.0\n"))
 
     def test_npm_lock_registry_and_lifecycle_boundaries(self):
         import base64
@@ -934,6 +950,67 @@ class RoutineDependencyAdmissionTests(unittest.TestCase):
         evidence[f"{prefix}/pulls/1"]["labels"].append({"name": "autonomy:human-hold"})
         self.assertFalse(verified_routine_dependency_update(pr, paths, evidence.__getitem__, repo, "main"))
 
+    def test_resulting_python_lock_must_cover_direct_input_for_rams_and_website(self):
+        import base64
+        import hashlib
+        from routine_dependency_admission import verified_routine_dependency_update
+
+        def scenario(repository, stale_lock=False):
+            repo = f"owner/{repository}"
+            base, head = "a" * 40, "b" * 40
+            paths = (["requirements.in", "requirements-runtime.lock", "requirements-dev.txt"]
+                     if repository == "RAMS" else ["requirements.in", "requirements.txt"])
+            source_pairs = {"requirements.in": ("requests==2.0.0\n", "requests==2.1.0\n")}
+            if repository == "RAMS":
+                source_pairs.update({
+                    "requirements-runtime.lock": (
+                        "requests==2.0.0\nurllib3==2.0.0\n",
+                        f"requests=={'2.0.0' if stale_lock else '2.1.0'}\nurllib3==2.1.0\n"),
+                    "requirements-dev.in": (
+                        "-r requirements.in\npytest==9.0.0\n",
+                        "-r requirements.in\npytest==9.0.0\n"),
+                    "requirements-dev.txt": (
+                        "requests==2.0.0\npytest==9.0.0\nurllib3==2.0.0\n",
+                        f"requests=={'2.0.0' if stale_lock else '2.1.0'}\npytest==9.0.0\nurllib3==2.1.0\n"),
+                })
+            else:
+                source_pairs["requirements.txt"] = (
+                    "requests==2.0.0\nurllib3==2.0.0\n",
+                    f"requests=={'2.0.0' if stale_lock else '2.1.0'}\nurllib3==2.1.0\n")
+            evidence = {
+                f"/repos/{repo}/compare/{base}...{head}": {
+                    "merge_base_commit": {"sha": base},
+                    "files": [{"filename": p, "status": "modified"} for p in paths]},
+                f"/repos/{repo}/pulls/4": {
+                    "number": 4, "state": "open", "draft": False,
+                    "user": {"login": "renovate[bot]"},
+                    "labels": [{"name": "dependency:auto-eligible"}],
+                    "head": {"sha": head, "ref": "renovate/requests", "repo": {"full_name": repo}},
+                    "base": {"sha": base, "ref": "main"}},
+                f"/repos/{repo}/commits/main": {"sha": base},
+            }
+            for commit, label, side in ((base, "old", 0), (head, "new", 1)):
+                root = label + "-root"
+                evidence[f"/repos/{repo}/git/commits/{commit}"] = {"tree": {"sha": root}}
+                entries = []
+                for index, path in enumerate(source_pairs):
+                    content = source_pairs[path][side]
+                    blob = hashlib.sha1(content.encode()).hexdigest()
+                    entries.append({"path": path, "sha": blob, "type": "blob", "mode": "100644"})
+                    encoded = base64.b64encode(content.encode()).decode()
+                    evidence[f"/repos/{repo}/git/blobs/{blob}"] = {
+                        "encoding": "base64", "size": len(content.encode()), "content": encoded}
+                evidence[f"/repos/{repo}/git/trees/{root}?recursive=1"] = {"tree": entries}
+            return repo, paths, evidence
+
+        for repository in ("RAMS", "jonathan-harris-website"):
+            repo, paths, evidence = scenario(repository)
+            self.assertTrue(verified_routine_dependency_update(
+                evidence[f"/repos/{repo}/pulls/4"], paths, evidence.__getitem__, repo, "main"))
+            repo, paths, evidence = scenario(repository, stale_lock=True)
+            self.assertFalse(verified_routine_dependency_update(
+                evidence[f"/repos/{repo}/pulls/4"], paths, evidence.__getitem__, repo, "main"))
+
 
 class PythonInputLockConsistencyTests(unittest.TestCase):
     def verify(self, repository, before, after, mutate=None):
@@ -972,10 +1049,18 @@ class PythonInputLockConsistencyTests(unittest.TestCase):
                       lock: "requests==2.0.0\nurllib3==2.0.0\n"}
             invalid = {"requirements.in": "requests==2.1.0\n",
                        lock: "requests==2.0.0\nurllib3==2.1.0\n"}
+            if repo == "RAMS":
+                before.update({"requirements-dev.in": "-r requirements.in\npytest==9.0.0\n",
+                               "requirements-dev.txt": "requests==2.0.0\npytest==9.0.0\nurllib3==2.0.0\n"})
+                invalid.update({"requirements-dev.in": before["requirements-dev.in"],
+                                "requirements-dev.txt": "requests==2.0.0\npytest==9.0.0\nurllib3==2.1.0\n"})
             with self.subTest(repo=repo):
                 self.assertFalse(self.verify(repo, before, invalid))
                 self.assertFalse(self.verify(repo, before, {**before, "requirements.in": invalid["requirements.in"]}))
-                self.assertTrue(self.verify(repo, before, {**invalid, lock: "requests==2.1.0\nurllib3==2.1.0\n"}))
+                complete = {**invalid, lock: "requests==2.1.0\nurllib3==2.1.0\n"}
+                if repo == "RAMS":
+                    complete["requirements-dev.txt"] = "requests==2.1.0\npytest==9.0.0\nurllib3==2.1.0\n"
+                self.assertTrue(self.verify(repo, before, complete))
                 self.assertTrue(self.verify(repo, before, {**before, lock: invalid[lock]}))
                 self.assertFalse(self.verify(repo, before, {**before, lock: "requests==2.1.0\nurllib3==2.1.0\n"}))
                 self.assertFalse(self.verify(repo, before, {**before, lock: "urllib3==2.1.0\n"}))
@@ -1033,8 +1118,10 @@ class PythonInputLockConsistencyTests(unittest.TestCase):
         self.assertFalse(self.verify("RAMS", before, {"requirements.in": "requests==2.1.0\n"}))
 
     def test_immutable_tree_regular_files_and_moving_heads_remain_required(self):
-        before = {"requirements.in": "requests==2.0.0\n", "requirements-runtime.lock": "requests==2.0.0\n"}
-        after = {p: "requests==2.1.0\n" for p in before}
+        before = {"requirements.in": "requests==2.0.0\n", "requirements-runtime.lock": "requests==2.0.0\n",
+                  "requirements-dev.in": "-r requirements.in\n", "requirements-dev.txt": "requests==2.0.0\n"}
+        after = {p: "requests==2.1.0\n" if p in {"requirements.in", "requirements-runtime.lock", "requirements-dev.txt"}
+                 else value for p, value in before.items()}
         def moved(responses, prefix, base, head):
             responses[f"{prefix}/pulls/1"]["head"]["sha"] = "c" * 40
         self.assertFalse(self.verify("RAMS", before, after, moved))
