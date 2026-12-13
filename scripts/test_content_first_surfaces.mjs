@@ -68,9 +68,11 @@ test("newsletter and podcast embeds survive shared editorial polish", () => {
   assert.match(newsletter, /id="JotFormIFrame-262733359026055"/);
   assert.match(newsletter, /href="\/downloads\/ai-glossary-cheat-sheet/);
   assert.match(css, /body\.page-newsletter main \.newsletter-page-shell/);
+  assert.match(podcast, /src="https:\/\/open\.spotify\.com\/embed\/show\/4NluRPjuAIGK59vVf7GcoF/);
   assert.match(podcast, /class="podcast-player-frame"/);
+  assert.doesNotMatch(podcast, /apps\.elfsight\.com\/widget\//);
   assert.match(podcast, /data-podcast-latest-server/);
-  assert.match(css, /body\.page-podcast \.podcast-player-frame\{height:840px\}/);
+  assert.match(css, /body\.page-podcast \.podcast-player-frame\{border:0;display:block;height:352px;width:100%\}/);
 });
 
 test("new design consumes existing theme tokens and honours reduced motion", () => {
