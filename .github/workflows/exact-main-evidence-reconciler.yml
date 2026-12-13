@@ -1,0 +1,68 @@
+name: Exact-main workflow evidence reconciler
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+permissions:
+  actions: write
+  contents: read
+
+concurrency:
+  group: exact-main-workflow-evidence
+  cancel-in-progress: false
+
+jobs:
+  reconcile:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Dispatch missing required gates for current main SHA
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha="$(gh api "repos/${REPO}/commits/main" --jq '.sha')"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Could not resolve the current main commit."; exit 1; }
+          echo "Reconciling required release evidence for ${REPO}@${sha}."
+
+          dispatch_if_missing() {
+            local workflow_file="$1"
+            local expected_sha="$2"
+            local response latest status conclusion payload
+            response="$(gh api --method GET "repos/${REPO}/actions/workflows/${workflow_file}/runs" \
+              -f branch=main -f head_sha="${expected_sha}" -F per_page=100)"
+            latest="$(jq -c --arg sha "$expected_sha" '[.workflow_runs[] | select(.head_sha == $sha)] | sort_by(.run_number, .run_attempt) | last // empty' <<< "$response")"
+            if [[ -n "$latest" ]]; then
+              status="$(jq -r '.status // ""' <<< "$latest")"
+              conclusion="$(jq -r '.conclusion // ""' <<< "$latest")"
+              if [[ "$status" == "queued" || "$status" == "in_progress" || "$conclusion" == "success" ]]; then
+                echo "${workflow_file}: ${status:-completed}/${conclusion:-pending}; no dispatch needed."
+                return 0
+              fi
+              if [[ "$conclusion" == "failure" || "$conclusion" == "timed_out" || "$conclusion" == "action_required" ]]; then
+                echo "${workflow_file}: latest exact-SHA run failed; leaving it to the existing repair workflow."
+                return 0
+              fi
+            fi
+
+            if [[ "$workflow_file" == "deployed-integration.yml" ]]; then
+              payload="$(jq -n --arg sha "$expected_sha" '{ref:"main",inputs:{expected_sha:$sha}}')"
+            else
+              payload='{"ref":"main"}'
+            fi
+            printf '%s' "$payload" | gh api --method POST "repos/${REPO}/actions/workflows/${workflow_file}/dispatches" --input -
+            echo "${workflow_file}: dispatched for main at ${expected_sha}."
+          }
+
+          dispatch_if_missing production-readiness.yml "$sha"
+          dispatch_if_missing security.yml "$sha"
+          dispatch_if_missing codeql.yml "$sha"
+          dispatch_if_missing item6-hardening.yml "$sha"
+          dispatch_if_missing deployed-integration.yml "$sha"
