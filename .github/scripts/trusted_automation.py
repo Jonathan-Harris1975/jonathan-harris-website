@@ -16,7 +16,7 @@ import urllib.request
 from dataclasses import dataclass
 from typing import Any
 
-from autonomy_admission_check import set_admission_check
+from autonomy_admission_check import record_risk_classification, set_admission_check
 from routine_action_admission import verified_routine_action_update
 from routine_dependency_admission import verified_routine_dependency_update
 
@@ -732,6 +732,7 @@ def require_operator_risk_approval(pr: dict[str, Any], paths: list[str], kind: s
     """Hold high-risk autonomous changes until the repository owner approves the exact head SHA."""
     risky_paths = [path for path in paths if sensitive_file(path)]
     if not risky_paths:
+        record_risk_classification(pr, kind=kind, eligibility="eligible", reason="existing_local_low_risk_policy", paths=[])
         return False
     number = int(pr["number"])
     sha = str(pr.get("head", {}).get("sha", ""))
@@ -751,10 +752,12 @@ def require_operator_risk_approval(pr: dict[str, Any], paths: list[str], kind: s
             log(f"PR #{number}: routine maintenance evidence unavailable; retaining owner-risk gate.")
             routine = False
         if routine:
+            record_risk_classification(pr, kind=kind, eligibility="eligible", reason="verified_routine_dependency_or_action_update", paths=[])
             if RISK_APPROVAL_LABEL in labels:
                 remove_label(number, RISK_APPROVAL_LABEL)
             log(f"PR #{number}: verified routine maintenance update at {sha[:12]}; exact-head checks still required.")
             return False
+    record_risk_classification(pr, kind=kind, eligibility="required_owner", reason="existing_local_sensitive_path_policy", paths=risky_paths)
     if has_operator_risk_approval(number, sha):
         if RISK_APPROVAL_LABEL in labels:
             remove_label(number, RISK_APPROVAL_LABEL)
