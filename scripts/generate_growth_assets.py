@@ -522,13 +522,11 @@ def podcast_page() -> None:
         ),
         t, flags=re.S|re.I,
     )
-    # Use Spotify's canonical show embed. The former Elfsight app iframe returned
-    # "Not Found" on the live page, so retain only this directly playable player.
-    spotify_player = (
-        '<iframe allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" '
-        'loading="lazy" src="https://open.spotify.com/embed/show/4NluRPjuAIGK59vVf7GcoF?utm_source=generator" '
-        'class="podcast-player-frame" title="Turing’s Torch: AI Weekly podcast player"></iframe>'
-    )
+    # Use the owner's exact Elfsight embed. Remove the obsolete direct iframe
+    # URL, which returned "Not Found", and keep the script/app container singular.
+    elfsight_script = '<script src="https://elfsightcdn.com/platform.js" async></script>'
+    elfsight_widget = '<div class="elfsight-app-76cc65a0-0bcf-4dc0-ad36-1046c5a20e3d" data-elfsight-app-lazy></div>'
+    elfsight_block = '<!-- Elfsight Podcast Player | Podcast Player -->\n' + elfsight_script + '\n' + elfsight_widget
     t = re.sub(r'<script\s+src="https://elfsightcdn\.com/platform\.js"\s+async(?:="")?\s*>\s*</script>\s*', '', t, flags=re.I)
     t = t.replace('<!-- Elfsight Podcast Player | Podcast Player -->', '')
     t = re.sub(
@@ -542,18 +540,18 @@ def podcast_page() -> None:
         + '\n<h2>Podcast Player</h2><p class="muted">Browse and play Turing’s Torch episodes here.</p>'
     )
     if player_intro in t:
-        t = t.replace(player_intro, player_intro + '\n' + spotify_player, 1)
+        t = t.replace(player_intro, player_intro + '\n' + elfsight_block, 1)
     elif '<!-- GROWTH:PODCAST-LATEST END -->' in t:
         player_section = (
             player_anchor + '\n<h2>Podcast Player</h2>'
             + '<p class="muted">Browse and play Turing’s Torch episodes here.</p>\n'
-            + spotify_player + '\n</section>'
+            + elfsight_block + '\n</section>'
         )
         t = t.replace('<!-- GROWTH:PODCAST-LATEST END -->', '<!-- GROWTH:PODCAST-LATEST END -->\n' + player_section, 1)
     elif player_anchor in t:
-        t = t.replace(player_anchor, player_anchor + '\n' + spotify_player, 1)
+        t = t.replace(player_anchor, player_anchor + '\n' + elfsight_block, 1)
     else:
-        raise RuntimeError('Podcast page has no governed insertion point for the Spotify player')
+        raise RuntimeError('Podcast page has no governed insertion point for the Elfsight player')
     t = t.replace('<h2>Latest episode</h2>', '<h2>Podcast Player</h2>', 1)
     t = t.replace('<h2>Latest three episodes</h2>', '<h2>Episodes</h2>')
     t = t.replace(
