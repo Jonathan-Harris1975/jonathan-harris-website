@@ -522,11 +522,14 @@ def podcast_page() -> None:
         ),
         t, flags=re.S|re.I,
     )
-    # Use the owner's exact Elfsight embed. Remove the obsolete direct iframe
-    # URL, which returned "Not Found", and keep the script/app container singular.
-    elfsight_script = '<script src="https://elfsightcdn.com/platform.js" async></script>'
-    elfsight_widget = '<div class="elfsight-app-76cc65a0-0bcf-4dc0-ad36-1046c5a20e3d" data-elfsight-app-lazy></div>'
-    elfsight_block = '<!-- Elfsight Podcast Player | Podcast Player -->\n' + elfsight_script + '\n' + elfsight_widget
+    # Use the verified Elfsight player iframe. The platform.js app container
+    # is present in the source but stays blank on the live page; this URL renders
+    # the configured podcast player and current RSS episodes.
+    player_iframe = (
+        '<iframe allow="autoplay" loading="eager" '
+        'src="https://apps.elfsight.com/widget/76cc65a0-0bcf-4dc0-ad36-1046c5a20e3d/" '
+        'class="podcast-player-frame" title="Turing’s Torch: AI Weekly podcast player"></iframe>'
+    )
     t = re.sub(r'<script\s+src="https://elfsightcdn\.com/platform\.js"\s+async(?:="")?\s*>\s*</script>\s*', '', t, flags=re.I)
     t = t.replace('<!-- Elfsight Podcast Player | Podcast Player -->', '')
     t = re.sub(
@@ -540,16 +543,16 @@ def podcast_page() -> None:
         + '\n<h2>Podcast Player</h2><p class="muted">Browse and play Turing’s Torch episodes here.</p>'
     )
     if player_intro in t:
-        t = t.replace(player_intro, player_intro + '\n' + elfsight_block, 1)
+        t = t.replace(player_intro, player_intro + '\n' + player_iframe, 1)
     elif '<!-- GROWTH:PODCAST-LATEST END -->' in t:
         player_section = (
             player_anchor + '\n<h2>Podcast Player</h2>'
             + '<p class="muted">Browse and play Turing’s Torch episodes here.</p>\n'
-            + elfsight_block + '\n</section>'
+            + player_iframe + '\n</section>'
         )
         t = t.replace('<!-- GROWTH:PODCAST-LATEST END -->', '<!-- GROWTH:PODCAST-LATEST END -->\n' + player_section, 1)
     elif player_anchor in t:
-        t = t.replace(player_anchor, player_anchor + '\n' + elfsight_block, 1)
+        t = t.replace(player_anchor, player_anchor + '\n' + player_iframe, 1)
     else:
         raise RuntimeError('Podcast page has no governed insertion point for the Elfsight player')
     t = t.replace('<h2>Latest episode</h2>', '<h2>Podcast Player</h2>', 1)
