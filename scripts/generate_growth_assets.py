@@ -522,61 +522,38 @@ def podcast_page() -> None:
         ),
         t, flags=re.S|re.I,
     )
-    # Elfsight is the intended primary on-page player because its configured widget
-    # exposes the latest six episodes. Keep the exact embed in generated builds.
-    elfsight_script = '<script src="https://elfsightcdn.com/platform.js" async></script>'
-    elfsight_widget = '<div class="elfsight-app-76cc65a0-0bcf-4dc0-ad36-1046c5a20e3d" data-elfsight-app-lazy></div>'
-    # Make regeneration idempotent: remove any prior loader before normalising the widget.
-    t = re.sub(r'<script\s+src="https://elfsightcdn\.com/platform\.js"\s+async(?:="")?\s*></script>\s*', '', t, flags=re.I)
+    # Use Spotify's canonical show embed. The former Elfsight app iframe returned
+    # "Not Found" on the live page, so retain only this directly playable player.
+    spotify_player = (
+        '<iframe allow="autoplay; clipboard-write; encrypted-media; fullscreen; picture-in-picture" '
+        'loading="lazy" src="https://open.spotify.com/embed/show/4NluRPjuAIGK59vVf7GcoF?utm_source=generator" '
+        'class="podcast-player-frame" title="Turing’s Torch: AI Weekly podcast player"></iframe>'
+    )
+    t = re.sub(r'<script\s+src="https://elfsightcdn\.com/platform\.js"\s+async(?:="")?\s*>\s*</script>\s*', '', t, flags=re.I)
+    t = t.replace('<!-- Elfsight Podcast Player | Podcast Player -->', '')
     t = re.sub(
         r'<div class="elfsight-app-76cc65a0-0bcf-4dc0-ad36-1046c5a20e3d"[^>]*>.*?</div>',
-        elfsight_widget,
-        t,
-        flags=re.S | re.I,
+        '', t, flags=re.S | re.I,
     )
-    if 'elfsight-app-76cc65a0-0bcf-4dc0-ad36-1046c5a20e3d' not in t:
-        player_anchor = '<section class="card podcast-card u-s21" aria-label="Podcast player">'
+    t = re.sub(r'<iframe\b(?=[^>]*class="podcast-player-frame")[^>]*>[\s\S]*?</iframe>', '', t, flags=re.I)
+    player_anchor = '<section class="card podcast-card u-s21" aria-label="Podcast player">'
+    player_intro = (
+        player_anchor
+        + '\n<h2>Podcast Player</h2><p class="muted">Browse and play Turing’s Torch episodes here.</p>'
+    )
+    if player_intro in t:
+        t = t.replace(player_intro, player_intro + '\n' + spotify_player, 1)
+    elif '<!-- GROWTH:PODCAST-LATEST END -->' in t:
         player_section = (
-            player_anchor
-            + '\n<h2>Podcast Player</h2>'
+            player_anchor + '\n<h2>Podcast Player</h2>'
             + '<p class="muted">Browse and play Turing’s Torch episodes here.</p>\n'
-            + elfsight_widget
-            + '\n</section>'
+            + spotify_player + '\n</section>'
         )
-        if player_anchor in t:
-            # The current podcast section already owns its heading and explanatory
-            # copy. Add only the widget so regeneration cannot duplicate that copy.
-            player_intro = (
-                player_anchor
-                + '\n<h2>Podcast Player</h2><p class="muted">Browse and play Turing’s Torch episodes here.</p>'
-            )
-            if player_intro in t:
-                t = t.replace(player_intro, player_intro + '\n' + elfsight_widget, 1)
-            else:
-                t = t.replace(player_anchor, player_anchor + '\n' + elfsight_widget, 1)
-        elif '<!-- GROWTH:PODCAST-LATEST END -->' in t:
-            # The old dedicated player section was retired when the crawlable RSS
-            # episode seam was introduced. Insert the enhanced player immediately
-            # after that governed block so new builds do not depend on stale markup.
-            t = t.replace(
-                '<!-- GROWTH:PODCAST-LATEST END -->',
-                '<!-- GROWTH:PODCAST-LATEST END -->\n' + player_section,
-                1,
-            )
-        else:
-            raise RuntimeError('Podcast page has no governed insertion point for the Elfsight player')
-    # The loader sits immediately before the widget and appears exactly once.
-    t = t.replace(elfsight_widget, elfsight_script + '\n' + elfsight_widget, 1)
-    # Elfsight is the visible six-episode player, not a disclosure/facade.
-    t = re.sub(
-        (
-            r'<details class="podcast-archive-widget">\s*<summary>.*?</summary>\s*(<!-- Elfsight Podcast Player \| Podcast '
-            r'Player -->\s*<script src="https://elfsightcdn\.com/platform\.js" async></script>\s*<div '
-            r'class="elfsight-app-76cc65a0-0bcf-4dc0-ad36-1046c5a20e3d" data-elfsight-app-lazy></div>)\s*</details>'
-        ),
-        r'\1',
-        t, flags=re.S | re.I,
-    )
+        t = t.replace('<!-- GROWTH:PODCAST-LATEST END -->', '<!-- GROWTH:PODCAST-LATEST END -->\n' + player_section, 1)
+    elif player_anchor in t:
+        t = t.replace(player_anchor, player_anchor + '\n' + spotify_player, 1)
+    else:
+        raise RuntimeError('Podcast page has no governed insertion point for the Spotify player')
     t = t.replace('<h2>Latest episode</h2>', '<h2>Podcast Player</h2>', 1)
     t = t.replace('<h2>Latest three episodes</h2>', '<h2>Episodes</h2>')
     t = t.replace(
