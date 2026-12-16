@@ -1,3 +1,4 @@
+import { parsePodcastItems } from "../_shared/podcast.js";
 import { ensureSharedChrome } from "../_shared/chrome.js";
 import { sanitizeStoredHtml } from "../_shared/security.js";
 const DEFAULT_PODCAST_FEED_URL = "https://podcast-rss-feeds.jonathan-harris.online/turing-torch.xml";
@@ -10,10 +11,6 @@ function escapeHtml(v="") { return String(v||"").replace(/&/g,"&amp;").replace(/
 function cleanText(v="") { return String(v||"").replace(/<!\[CDATA\[|\]\]>/g,"").replace(/<script[\s\S]*?<\/script>/gi," ").replace(/<style[\s\S]*?<\/style>/gi,
 " ").replace(/<[^>]+>/g," ").replace(/&quot;/gi,'"').replace(/&#39;|&#x27;/gi,"'").replace(/&amp;/gi,"&").replace(/\s+/g," ").trim(); }
 function firstNonEmpty(...values) { for (const value of values) { const text=cleanText(value); if(text) return text; } return ""; }
-function slugify(v="") { return cleanText(v).toLowerCase().replace(/[’']/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,100); }
-function tagValue(xml,name){const escaped=name.replace(/[.*+?^${}()|[\]\\]/g,"\\$&"),m=String(xml).match(new RegExp(`<${escaped}(?:\\s[^>]*)?>([\\s\\S\
-]*?)<\\/${escaped}>`,`i`));return cleanText(m?.[1]||"")}
-function attrValue(node,name){return cleanText(String(node||"").match(new RegExp(`${name}=["']([^"']+)["']`,`i`))?.[1]||"")}
 function clamp(v,words=70){const p=cleanText(v).split(/\s+/).filter(Boolean);return p.length<=words?cleanText(v):`${p.slice(0,words).join(" ").replace(/[\s,;:.]+$/g,
 "")}.`}
 function normaliseManifestUrl(value, request) { const text=firstNonEmpty(value); if(!text) return ""; try{return new URL(text,request.url).toString()}
@@ -45,13 +42,15 @@ function findEpisodeForTranscript(episodes, rawKey, request) {
 )||null;
 }
 function parseFeedEpisodes(xml, request) {
-  const items=String(xml||"").match(/<item\b[\s\S]*?<\/item>/gi)||[];
-  return items.map(item=>{const transcriptNode=(item.match(/<podcast:transcript\b[^>]*>/i)||[])[0]||"", enclosureNode=(item.match(/<enclosure\b[^>]*>/i)||[])[0]||"\
-", link=tagValue(item,"link"), title=tagValue(item,"title"), transcriptUrl=normaliseManifestUrl(attrValue(transcriptNode,"url"),request), audioUrl=normaliseManifestUrl(attrValue(enclosureNode,
-"url"),request), description=tagValue(item,"itunes:summary")||tagValue(item,"description");return {title,summary:description,date:tagValue(item,"pubDa\
-te"),slug:slugify(link?link.split('/').filter(Boolean).pop():title),episode_url:normaliseManifestUrl(link,request),transcript_url:transcriptUrl,audio_url:audioUrl,
-session_id:transcriptUrl?transcriptUrl.split('/').pop().replace(/\.(html|htm|txt)$/i,""):"",topics:detectTopics(`${title} ${description}`),entities:detectEntities(`${title}\
- ${description}`)}});
+  return parsePodcastItems(xml, request).map(episode => {
+    const transcript = episode.transcript_url ? new URL(episode.transcript_url) : null;
+    const subject = `${episode.title} ${episode.description}`;
+    return {
+      ...episode, summary: episode.description, date: episode.published_at,
+      session_id: transcript?.pathname.split("/").pop().replace(/\.(html|htm|txt)$/i, "") || "",
+      topics: detectTopics(subject), entities: detectEntities(subject),
+    };
+  });
 }
 async function fetchFeedEpisodes(context) {
   const configured = context.env?.PODCAST_RSS_FEED_URL ||

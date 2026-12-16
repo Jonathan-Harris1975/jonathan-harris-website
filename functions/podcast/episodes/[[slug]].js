@@ -1,3 +1,4 @@
+import { podcastEpisodeIdentity, podcastEpisodeKey, podcastTranscriptUrl } from "../../_shared/podcast.js";
 import { ensureSharedChrome } from "../../_shared/chrome.js";
 const DEFAULT_PODCAST_FEED_URL = "https://podcast-rss-feeds.jonathan-harris.online/turing-torch.xml";
 function slugPartsFromParams(params) {
@@ -92,7 +93,7 @@ function youtubeVideoId(value = "") {
   return "";
 }
 function parseEpisodesFromFeed(xml = "", request) {
-  const itemMatches = String(xml || "").match(/<item>[\s\S]*?<\/item>/gi) || [];
+  const itemMatches = String(xml || "").match(/<item\b[\s\S]*?<\/item>/gi) || [];
   return itemMatches.map((item) => {
     const enclosureNode = item.match(/<enclosure\b[^>]*>/i)?.[0] || "";
     const transcriptNode = item.match(/<podcast:transcript\b[^>]*>/i)?.[0] || "";
@@ -100,7 +101,7 @@ function parseEpisodesFromFeed(xml = "", request) {
     const description = tagValue(item, "itunes:summary") || tagValue(item, "description");
     const link = normaliseUrl(tagValue(item, "link"), request);
     const guid = tagValue(item, "guid");
-    const transcriptUrl = normaliseUrl(attrValue(transcriptNode, "url"), request);
+    const transcriptUrl = podcastTranscriptUrl(attrValue(transcriptNode, "url"), request);
     const audioUrl = normaliseUrl(attrValue(enclosureNode, "url"), request);
     const imageNode = item.match(/<itunes:image\b[^>]*>/i)?.[0] || "";
     const imageUrl = normaliseUrl(attrValue(imageNode, "href"), request);
@@ -115,7 +116,7 @@ function parseEpisodesFromFeed(xml = "", request) {
       audioUrl,
       imageUrl,
       youtubeVideoId: youtubeVideoId(item),
-      slug: slugify(link ? new URL(link).pathname.split("/").filter(Boolean).pop() : title),
+      ...podcastEpisodeIdentity({ guid, link, title }, request),
     };
   });
 }
@@ -175,18 +176,15 @@ async function fetchFeed(context) {
   }
   throw lastError || new Error("Podcast feed fetch failed");
 }
-function matchEpisode(episodes, slug, request) {
+function matchEpisode(episodes, slug) {
+  const key = podcastEpisodeKey(slug);
+  if (key) return episodes.find(episode => podcastEpisodeKey(episode.guid) === key) || null;
   const cleanSlug = slugify(slug);
-  return episodes.find((episode) => {
-    if (episode.slug === cleanSlug) return true;
-    if (slugify(episode.title) === cleanSlug) return true;
-    try {
-      const path = new URL(episode.link || "", request.url).pathname;
-      return path.replace(/\/+$/g, "").endsWith(`/podcast/episodes/${cleanSlug}`);
-    } catch {
-      return false;
-    }
-  }) || null;
+  // A shared legacy URL cannot identify the older instalment; keep it pointing
+  // to the newest published match, regardless of RSS item order.
+  const linked = episodes.filter(episode => episode.legacySlug === cleanSlug);
+  const matches = linked.length ? linked : episodes.filter(episode => slugify(episode.title) === cleanSlug);
+  return matches.sort((a, b) => (Date.parse(b.pubDate) || 0) - (Date.parse(a.pubDate) || 0))[0] || null;
 }
 function notFoundResponse() {
   return new Response("Podcast episode not found", {
@@ -221,10 +219,6 @@ A related book on ${book.topic || "this topic"}.`)}</span></li>`).join("");
 deterministically from the governed catalogue by overlap with this episode's title and summary.</p><ul class="link-list">${cards}</ul></section>`;
   } catch { return ""; }
 }
-function canonicalTranscriptUrl(episode, request) {
-  const slug = episode.slug || slugify(episode.title || "episode");
-  return new URL(`/transcripts/${slug}/`, request.url).toString();
-}
 function topicGuideMarkup(topics = []) {
   const guides = {
     "AI governance": ["/topics/ai-ethics/", "AI ethics and governance"],
@@ -251,13 +245,14 @@ function renderEpisodePage(episode, request, feedUrl, relatedBooks = "") {
   const title = episode.title || "Turing's Torch AI Weekly";
   const summary = clampWords(stripPodcastTiming(episode.description || "Jonathan Harris cuts through artificial intelligence stories with practical ju\
 dgement, scepticism and a working-person tolerance for less nonsense."), 60);
-  const canonical = episode.link || new URL(request.url).toString();
+  const canonical = episode.episodeUrl;
   const topics = detectTopics(`${title} ${summary}`);
   const entities = detectEntities(`${title} ${summary}`);
   const takeaways = deriveTakeaways({ ...episode, description: summary });
   const imageUrl = episode.imageUrl || "https://podcast-coverart.jonathan-harris.online/cover-art-2026-11-13-3000.png";
-  const transcriptUrl = canonicalTranscriptUrl(episode, request);
-  const sourceTranscriptUrl = episode.transcriptUrl || "";
+  const transcriptUrl = episode.transcriptUrl;
+  const transcriptJumpUrl = transcriptUrl ? new URL(transcriptUrl) : null;
+  if (transcriptJumpUrl) transcriptJumpUrl.hash = "transcript-body";
   const description = clampWords(summary, 42);
   const transcriptPreview = clampWords(summary, 34);
   const topicGuides = topicGuideMarkup(topics);
@@ -281,9 +276,8 @@ dgement, scepticism and a working-person tolerance for less nonsense."), 60);
     description: summary,
     url: canonical,
     datePublished: episode.pubDate ? new Date(episode.pubDate).toISOString() : undefined,
-    transcript: transcriptUrl,
-    subjectOf: { "@type": "WebPage", name: `${title} transcript`, url: transcriptUrl },
-    citation: sourceTranscriptUrl || undefined,
+    transcript: transcriptUrl || undefined,
+    subjectOf: transcriptUrl ? { "@type": "WebPage", name: `${title} transcript`, url: transcriptUrl } : undefined,
     image: imageUrl,
     associatedMedia: episode.audioUrl ? { "@type": "AudioObject", contentUrl: episode.audioUrl, encodingFormat: "audio/mpeg" } : undefined,
     partOfSeries: { "@type": "PodcastSeries", name: "Turing's Torch: AI Weekly", url: new URL("/podcast/", request.url).toString() },
@@ -300,7 +294,7 @@ dgement, scepticism and a working-person tolerance for less nonsense."), 60);
 <meta name="description" content="${escapeHtml(description)}">
 ${episode.noindex ? '<meta name="robots" content="noindex,follow">' : '<meta name="robots" content="index,follow">'}
 <link rel="canonical" href="${escapeHtml(canonical)}">
-<link rel="alternate" type="text/html" title="Transcript for ${escapeHtml(title)}" href="${escapeHtml(transcriptUrl)}">
+${transcriptUrl ? `<link rel="alternate" type="text/html" title="Transcript for ${escapeHtml(title)}" href="${escapeHtml(transcriptUrl)}">` : ""}
 <meta property="og:type" content="article">
 <meta property="og:title" content="${escapeHtml(title)}">
 <meta property="og:description" content="${escapeHtml(description)}">
@@ -320,7 +314,7 @@ ${episode.noindex ? '<meta name="robots" content="noindex,follow">' : '<meta nam
 <div class="actions">
 ${episode.audioUrl ? `<a class="button" href="${escapeHtml(episode.audioUrl)}" rel="noopener noreferrer">Listen to the episode</a>` : `<a class="butto\
 n" href="/podcast/">Open podcast hub</a>`}
-<a class="button secondary" href="${escapeHtml(transcriptUrl)}">Read the transcript</a>
+${transcriptUrl ? `<a class="button secondary" href="${escapeHtml(transcriptUrl)}">Read the transcript</a>` : ""}
 <a class="button secondary" href="${escapeHtml(feedUrl || DEFAULT_PODCAST_FEED_URL)}" rel="noopener noreferrer">Subscribe via RSS</a>
 <a class="button secondary" data-podcast-platform="spotify" data-placement="podcast_episode"
   href="https://open.spotify.com/show/4NluRPjuAIGK59vVf7GcoF" rel="noopener noreferrer"
@@ -351,10 +345,10 @@ nt="podcast_episode" src="${escapeHtml(episode.audioUrl)}"></audio>` : ""}
 <section class="card podcast-transcript-preview" id="transcript-preview" aria-labelledby="transcript-preview-heading">
 <h2 id="transcript-preview-heading">Transcript preview</h2>
 <p>${escapeHtml(transcriptPreview)}</p>
-<nav class="actions" aria-label="Transcript links">
-<a class="button secondary" href="${escapeHtml(transcriptUrl)}#transcript-body">Jump to the transcript text</a>
+${transcriptUrl ? `<nav class="actions" aria-label="Transcript links">
+<a class="button secondary" href="${escapeHtml(transcriptJumpUrl.toString())}">Jump to the transcript text</a>
 <a class="button secondary" href="${escapeHtml(transcriptUrl)}">Open the transcript page</a>
-</nav>
+</nav>` : "<p>Transcript unavailable for this episode.</p>"}
 </section>
 <section class="card podcast-related-reading" id="related-reading" aria-labelledby="related-reading-heading">
 <h2 id="related-reading-heading">Continue exploring</h2>
@@ -362,7 +356,7 @@ ${topicGuides}
 ${relatedBooks}
 </section>
 <nav class="card actions podcast-episode-actions" aria-label="Episode resources">
-<a class="button secondary" href="${escapeHtml(transcriptUrl)}">Read the full transcript</a>
+${transcriptUrl ? `<a class="button secondary" href="${escapeHtml(transcriptUrl)}">Read the full transcript</a>` : ""}
 <a class="button secondary" href="/podcast/">More episodes</a>
 <a class="button secondary" href="/newsletter/">Join AI Edge</a>
 </nav>
@@ -385,12 +379,18 @@ export async function onRequest(context) {
   try {
     const loaded = await fetchFeed(context);
     feedUrl = loaded.feedUrl;
-    episode = matchEpisode(parseEpisodesFromFeed(loaded.xml, context.request), slug, context.request);
+    episode = matchEpisode(parseEpisodesFromFeed(loaded.xml, context.request), slug);
   } catch {}
   // Episode routes are governed exclusively by the live AIMS RSS feed.
   // Never manufacture a page for an arbitrary/future slug. If AIMS has not
   // published the episode into the feed, the episode does not exist publicly.
   if (!episode) return notFoundResponse();
+  const requestedUrl = new URL(context.request.url);
+  const canonicalUrl = new URL(episode.episodeUrl);
+  if (podcastEpisodeKey(episode.guid) && requestedUrl.pathname !== canonicalUrl.pathname) {
+    canonicalUrl.search = requestedUrl.search;
+    return Response.redirect(canonicalUrl, 301);
+  }
   const relatedBooks = await relatedBooksMarkup(context, episode);
   const pageHtml = await ensureSharedChrome(
     context,

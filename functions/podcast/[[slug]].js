@@ -1,4 +1,4 @@
-import { fetchPodcastEpisodes, cleanText } from "../_shared/podcast.js";
+import { podcastEpisodeKey, fetchPodcastEpisodes, cleanText } from "../_shared/podcast.js";
 import { ensureSharedChrome } from "../_shared/chrome.js";
 const SITE='https://jonathan-harris.online';
 function slugParts(params){const raw=Array.isArray(params?.slug)?params.slug.join('/'):String(params?.slug||'');return raw.replace(/^\/+|\/+$/g,'')}
@@ -27,7 +27,13 @@ test-grid">${cards(eps)}</div>`:
 `<div data-podcast-latest-server>${block}</div>`);text=text.replace('</main>',`${await relatedBooks(context,eps,topic)}</main>`)}catch{}text=await ensureSharedChrome(context,
 text);const headers=new Headers(response.headers);headers.set('Cache-Control','public, max-age=300, stale-while-revalidate=1800');return new Response(text,
 {status:response.status,statusText:response.statusText,headers})}
-export async function onRequest(context){const slug=slugParts(context.params);if(!slug)return renderLanding(context);if(!/^TT-\d{4}-\d{2}-\d{2}\/?$/i.test(slug))return context.next();
-try{const{episodes}=await fetchPodcastEpisodes(context.env,context.request,100),needle=slug.replace(/\/$/,'');const match=episodes.find(ep=>`${ep.guid}\
- ${ep.audio_url} ${ep.transcript_url}`.includes(needle));if(match?.episode_url)return Response.redirect(match.episode_url,301)}catch{}return Response.redirect(new URL('\
-/podcast/',context.request.url).toString(),301)}
+export async function onRequest(context) {
+  const slug=slugParts(context.params);
+  if(!slug)return renderLanding(context);
+  const key=podcastEpisodeKey(slug);
+  if(!key)return context.next();
+  // Let the exact episode handler perform feed membership and availability checks.
+  const url=new URL(`/podcast/episodes/${key}/`,context.request.url);
+  url.search=new URL(context.request.url).search;
+  return Response.redirect(url,301);
+}

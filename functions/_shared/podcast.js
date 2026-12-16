@@ -10,6 +10,22 @@ function attrValue(node = "", attr = "") { return cleanText(node.match(new RegEx
 function slugify(v="") { return cleanText(v).toLowerCase().replace(/[’']/g,"").replace(/[^a-z0-9]+/g,"-").replace(/^-+|-+$/g,"").slice(0,90); }
 function normaliseUrl(value="", request) { const raw=cleanText(value); if(!raw)return""; try{return new URL(raw,request.url).toString()}catch{return""}
  }
+// The RSS GUID is the stable identity; editable titles and RSS links are aliases.
+export function podcastEpisodeKey(guid = "") {
+  const value = String(guid).trim();
+  return /^TT-\d{4}-\d{2}-\d{2}$/i.test(value) ? value.toLowerCase() : "";
+}
+export function podcastEpisodeIdentity({ guid, link, title }, request) {
+  const legacySlug = slugify((link ? new URL(link, request.url).pathname.split("/").filter(Boolean).pop() : "") || title);
+  const key = podcastEpisodeKey(guid);
+  const slug = key || legacySlug;
+  const episodeUrl = (key || !link) ? new URL(`/podcast/episodes/${slug}/`, request.url).toString() : link;
+  return { slug, legacySlug, episodeUrl };
+}
+export function podcastTranscriptUrl(value, request) {
+  const url = normaliseUrl(value, request);
+  return /^https?:\/\//i.test(url) ? url : "";
+}
 function firstSentence(value="") { const text=cleanText(value); return text.split(/(?<=[.!?])\s+/)[0]||text; }
 function youtubeId(raw="") { for(const p of [/(?:youtube\.com\/watch\?[^\s"'<>]*v=|youtu\.be\/|youtube\.com\/(?:shorts|embed)\/)([A-Za-z0-9_-]{6,})/i,
 /<yt:videoId[^>]*>([^<]+)<\/yt:videoId>/i]){const m=String(raw).match(p);if(m?.[1])return m[1].trim()}return"" }
@@ -19,10 +35,11 @@ export function parsePodcastItems(xml="", request) {
     const transcript=item.match(/<podcast:transcript\b[^>]*>/i)?.[0]||"";
     const title=tagValue(item,"title"), description=tagValue(item,"itunes:summary")||tagValue(item,"description"), link=normaliseUrl(tagValue(item,"li\
 nk"),request);
-    const slug=slugify((link.split('/').filter(Boolean).pop())||title);
-    return {slug,title,description,teaser:firstSentence(description),episode_url:link||new URL(`/podcast/episodes/${slug}/`,request.url).toString(),transcript_url:normaliseUrl(attrValue(transcript,
+    const guid=tagValue(item,"guid");
+    const {slug,episodeUrl}=podcastEpisodeIdentity({guid,link,title},request);
+    return {slug,title,description,teaser:firstSentence(description),episode_url:episodeUrl,transcript_url:podcastTranscriptUrl(attrValue(transcript,
 "url"),request),audio_url:normaliseUrl(attrValue(enclosure,"url"),request),published_at:tagValue(item,"pubDate"),duration:tagValue(item,"itunes:durati\
-on"),youtube_video_id:youtubeId(item),guid:tagValue(item,"guid")};
+on"),youtube_video_id:youtubeId(item),guid};
   }).filter(x=>x.title);
 }
 export async function fetchPodcastEpisodes(env, request, limit=3) {
