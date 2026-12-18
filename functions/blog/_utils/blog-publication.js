@@ -1,5 +1,5 @@
-const MANIFEST_PATH = "/blog/posts.json";
-const MAX_MANIFEST_BYTES = 8 * 1024 * 1024;
+import { readBlogManifest } from "./blog-manifest.js";
+
 const WEEKLY_ARCHIVE_URL = "https://jonathan-harris.online/blog/weekly/";
 
 function tagged(value) {
@@ -8,44 +8,12 @@ function tagged(value) {
   })[character]);
 }
 
-async function readManifest(response) {
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error("Missing blog manifest body");
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let bytes = 0;
-  let json = "";
+async function loadPublication(env) {
   try {
-    while (true) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytes += value.byteLength;
-      if (bytes > MAX_MANIFEST_BYTES) throw new Error("Blog manifest exceeds its read budget");
-      json += decoder.decode(value, { stream: true });
-    }
-    return JSON.parse(json + decoder.decode());
-  } catch (error) {
-    await reader.cancel().catch(() => {});
-    throw error;
-  } finally {
-    reader.releaseLock();
-  }
-}
+    const { manifest: payload, reason } = await readBlogManifest(env);
+    if (reason) return { state: "unavailable", items: [] };
 
-async function loadPublication(request, manifestPath) {
-  try {
-    const url = new URL(manifestPath, request.url);
-    const response = await fetch(url, {
-      headers: { Accept: "application/json" },
-      redirect: "error",
-      signal: AbortSignal.timeout(3500),
-    });
-    if (!response.ok || !response.headers.get("content-type")?.includes("application/json")) {
-      return { state: "unavailable", items: [] };
-    }
-    const payload = await readManifest(response);
-    if (!Array.isArray(payload?.items)) return { state: "unavailable", items: [] };
-
-    // The same-origin R2 manifest is the publication source. Construct paths
+    // The bound R2 manifest is the publication source. Construct paths
     // only from a canonical slug and use no embedded URL, HTML or image data.
     const bySlug = new Map();
     for (const item of payload.items) {
@@ -84,7 +52,7 @@ function renderCard(item, weekly) {
   return `<article class="card jh-blog-card"><p class="jh-blog-card__meta">${label}</p><h3 class="jh-blog-card__title">${title}</h3>${summary}</article>`;
 }
 
-export async function renderPublication(context, { manifestPath = MANIFEST_PATH, weekly = false } = {}) {
+export async function renderPublication(context, { weekly = false } = {}) {
   const response = await context.next();
   // Do not transform partial, redirected, or non-document responses.
   if (response.status !== 200 || !response.headers.get("content-type")?.includes("text/html") ||
@@ -100,7 +68,7 @@ export async function renderPublication(context, { manifestPath = MANIFEST_PATH,
     return new Response(html, { status: response.status, statusText: response.statusText, headers });
   };
   if (!seed.test(source)) return repack(source);
-  const { state, items } = await loadPublication(context.request, manifestPath);
+  const { state, items } = await loadPublication(context.env);
   const visible = items.slice(0, weekly ? 4 : 1);
   const content = visible.length
     ? (weekly ? `<div class="grid">${visible.map((item) => renderCard(item, true)).join("")}</div>` : renderCard(visible[0], false))
