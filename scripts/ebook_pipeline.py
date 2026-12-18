@@ -6491,7 +6491,10 @@ def run_release_checks(books: List[Dict[str, Any]] | None = None, workbook_path:
     weekly_archive_html = (ROOT / "blog" / "weekly" / "index.html").read_text(encoding="utf-8")
     site_ui_js = (ROOT / "assets" / "js" / "site-ui.min.js").read_text(encoding="utf-8")
     blog_js = (ROOT / "assets" / "js" / "blog.bundle.min.js").read_text(encoding="utf-8")
+    blog_hub_runtime_js = ROOT / "functions" / "blog" / "index.js"
     weekly_archive_runtime_js = ROOT / "functions" / "blog" / "weekly" / "index.js"
+    blog_publication_runtime_js = ROOT / "functions" / "blog" / "_utils" / "blog-publication.js"
+    blog_manifest_source_js = ROOT / "functions" / "blog" / "_utils" / "blog-manifest.js"
     sitemap_runtime_js = ROOT / "functions" / "sitemap.xml.js"
     blog_manifest_runtime_js = ROOT / "functions" / "blog" / "posts.json.js"
     blog_post_runtime_js = ROOT / "functions" / "blog" / "posts" / "[[slug]].js"
@@ -6502,12 +6505,17 @@ def run_release_checks(books: List[Dict[str, Any]] | None = None, workbook_path:
         errors.append("assets/js/blog.bundle.min.js still depends on remote manifest or RSS fallback instead of the same-origin weekly publication surface.")
     if "createElement(\"style\")" in site_ui_js or "createElement('style')" in site_ui_js:
         errors.append("assets/js/site-ui.min.js still injects runtime style tags instead of relying on governed CSS.")
-    if not weekly_archive_runtime_js.exists():
-        errors.append("functions/blog/weekly/index.js is missing; weekly archive robots state would drift from the live publication manifest.")
+    for blog_route in (blog_hub_runtime_js, weekly_archive_runtime_js):
+        if not blog_route.exists() or "renderPublication" not in blog_route.read_text(encoding="utf-8"):
+            errors.append(f"{blog_route.relative_to(ROOT)} must render from the governed R2 publication manifest.")
+    if not blog_publication_runtime_js.exists() or "readBlogManifest" not in blog_publication_runtime_js.read_text(encoding="utf-8"):
+        errors.append("The blog hub and archive must use the shared publication reader.")
+    if not blog_manifest_source_js.exists():
+        errors.append("functions/blog/_utils/blog-manifest.js must supply the governed R2 publication manifest.")
     else:
-        weekly_runtime_text = weekly_archive_runtime_js.read_text(encoding="utf-8")
-        if "/blog/posts.json" not in weekly_runtime_text:
-            errors.append("functions/blog/weekly/index.js must read the same-origin /blog/posts.json publication manifest.")
+        manifest_source_text = blog_manifest_source_js.read_text(encoding="utf-8")
+        if not all(token in manifest_source_text for token in ("BLOG_BUCKET", '"blog/posts.json"')):
+            errors.append("The shared publication reader must use the BLOG_BUCKET blog/posts.json R2 object.")
     if not sitemap_runtime_js.exists():
         errors.append("functions/sitemap.xml.js is missing; sitemap visibility would drift from the live publication manifest.")
     else:
@@ -6517,6 +6525,8 @@ def run_release_checks(books: List[Dict[str, Any]] | None = None, workbook_path:
 
     if not blog_manifest_runtime_js.exists():
         errors.append("functions/blog/posts.json.js is missing; /blog/posts.json would stay pinned to the stale committed snapshot instead of the live R2 manifest.")
+    elif "readBlogManifest" not in blog_manifest_runtime_js.read_text(encoding="utf-8"):
+        errors.append("/blog/posts.json must use the shared R2 publication reader.")
     if not blog_post_runtime_js.exists():
         errors.append("functions/blog/posts/[[slug]].js is missing; same-origin blog post URLs cannot proxy published posts from R2.")
     if not blog_image_runtime_js.exists():
