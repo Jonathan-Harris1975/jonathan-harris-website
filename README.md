@@ -101,31 +101,30 @@ The deployable Pages output directory is the repository root (`.`). Private manu
 
 ## PDF pipeline
 
-Two production dependencies have explicit PDF responsibilities:
+The existing hash-pinned `pypdf` dependency covers both PDF responsibilities:
 
 - `pypdf` supports the standalone manuscript extraction utility in `scripts/sync_manuscript_samples.py`; the website release build does not fetch manuscript files from R2.
-- `reportlab` generates the deterministic AI glossary download in `scripts/generate_ai_glossary_pdf.py`.
+- `pypdf` writes the deterministic AI glossary download in `scripts/generate_ai_glossary_pdf.py`, using repository-owned text and vector drawing commands.
 
-Run the focused cross-library regression test with:
+Run the focused PDF regression test with:
 
 ```bash
 python -m unittest scripts.test_pdf_pipeline
 ```
 
-The test generates the glossary twice and requires byte-for-byte deterministic output, then reads the result with pypdf. It also generates a representative ReportLab manuscript fixture and sends it through the real manuscript chapter-extraction function.
+The test generates the glossary twice and requires byte-for-byte deterministic output, then reads the result with pypdf. It also generates a representative synthetic manuscript fixture and sends it through the real manuscript chapter-extraction function.
 
-When upgrading either PDF dependency:
+When upgrading the PDF dependency:
 
 1. review the upstream release notes and security changes;
-2. change **one dependency at a time**;
+2. retain the exact reviewed, hash-locked dependency closure;
 3. install the exact candidate pin in a clean Python 3.13 environment;
 4. run `python -m unittest scripts.test_pdf_pipeline scripts.test_sync_manuscript_samples`;
 5. run `bash build.sh` in a connected clean checkout;
 6. compare deterministic generated PDF artefacts before/after where applicable;
-7. run the dependency vulnerability scan shown below;
-8. only then upgrade the second PDF dependency.
+7. run the dependency vulnerability scan shown below before accepting the update.
 
-The glossary generator uses ReportLab core fonts and no remote images, so it does not require a packaged custom font or remote-image trusted-host configuration.
+The glossary generator uses standard PDF core fonts and no image decoders or remote images, so no custom font or remote-image trusted-host configuration is required. ReportLab and Pillow are not required.
 
 ## Testing and security commands
 

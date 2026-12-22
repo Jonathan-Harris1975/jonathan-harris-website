@@ -41,9 +41,9 @@ A dependency update is incomplete until the direct input (when applicable), full
 The PDF pipeline uses:
 
 - `pypdf` for the standalone manuscript PDF extraction utility;
-- `reportlab` for deterministic glossary PDF generation.
+- `pypdf` for deterministic glossary PDF generation using static text and vector commands, without ReportLab or Pillow.
 
-Before accepting a PDF dependency update, upgrade one package at a time and run:
+Before accepting a PDF dependency update, retain the full hash lock and run:
 
 ```bash
 python -m unittest scripts.test_pdf_pipeline scripts.test_sync_manuscript_samples

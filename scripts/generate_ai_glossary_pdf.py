@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 from pathlib import Path
-from reportlab.lib.pagesizes import A4
-from reportlab.pdfgen import canvas
-from reportlab.lib.colors import HexColor
+
+if __package__:
+    from .pdf_text import A4, TextPage, text_width, wrap, write_pdf
+else:
+    from pdf_text import A4, TextPage, text_width, wrap, write_pdf
 
 ROOT = Path(__file__).resolve().parents[1]
 OUT = ROOT / "downloads" / "ai-glossary-cheat-sheet" / "ai-glossary-cheat-sheet.pdf"
@@ -21,45 +23,41 @@ TERMS = [
     ("Algorithmic bias", "Systematic unfairness caused by data, design choices, objectives or how a system is used."),
 ]
 
-def wrap(text, c, font, size, width):
-    words=text.split(); lines=[]; cur=""
-    for word in words:
-        trial=(cur+" "+word).strip()
-        if c.stringWidth(trial,font,size) <= width: cur=trial
-        else:
-            if cur: lines.append(cur)
-            cur=word
-    if cur: lines.append(cur)
-    return lines
-
 def main():
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    w,h=A4; m=42
-    c=canvas.Canvas(str(OUT), pagesize=A4, pageCompression=1, invariant=1)
-    c.setTitle("AI Edge - Plain-English AI Glossary Cheat Sheet")
-    c.setAuthor("Jonathan Harris")
-    c.setFillColor(HexColor("#0D1420")); c.rect(0,h-112,w,112,fill=1,stroke=0)
-    c.setFillColor(HexColor("#FFFFFF")); c.setFont("Helvetica-Bold",20); c.drawString(m,h-52,"AI Edge: AI Glossary Cheat Sheet")
-    c.setFont("Helvetica",10.5); c.setFillColor(HexColor("#DBEAFE")); c.drawString(m,h-73,"12 useful AI terms in plain English - signal, not acronym soup.")
-    c.setFillColor(HexColor("#93C5FD")); c.setFont("Helvetica-Bold",9.5); c.drawString(m,h-94,"jonathan-harris.online/glossary/")
-    y=h-137; col_gap=24; col_w=(w-2*m-col_gap)/2
-    for i,(term,desc) in enumerate(TERMS):
-        if i==6: y=h-137
-        x=m if i<6 else m+col_w+col_gap
-        c.setFillColor(HexColor("#111827")); c.setFont("Helvetica-Bold",9.4); c.drawString(x,y,term)
-        y-=12
-        c.setFillColor(HexColor("#374151")); c.setFont("Helvetica",8.5)
-        for line in wrap(desc,c,"Helvetica",8.5,col_w):
-            c.drawString(x,y,line); y-=10.2
-        y-=7
-    box_y=46
-    c.setFillColor(HexColor("#EFF6FF")); c.roundRect(m,box_y,w-2*m,52,8,fill=1,stroke=0)
-    c.setFillColor(HexColor("#1E3A8A")); c.setFont("Helvetica-Bold",9.5); c.drawString(m+12,box_y+34,"Useful rule of thumb")
-    c.setFillColor(HexColor("#1F2937")); c.setFont("Helvetica",8.7)
-    rule="Ask what data the system uses, what decision it influences, who checks it, and what happens when it is wrong."
-    for n,line in enumerate(wrap(rule,c,"Helvetica",8.7,w-2*m-24)):
-        c.drawString(m+12,box_y+19-n*10,line)
-    c.setFillColor(HexColor("#6B7280")); c.setFont("Helvetica",7.5); c.drawRightString(w-m,24,"AI Edge by Jonathan Harris | 2026")
-    c.save()
+    w, h = A4
+    m = 42
+    page = TextPage()
+    page.rectangle(0, h - 112, w, 112, "#0D1420")
+    page.text(m, h - 52, "AI Edge: AI Glossary Cheat Sheet", 20, "#FFFFFF", bold=True)
+    page.text(m, h - 73, "12 useful AI terms in plain English - signal, not acronym soup.", 10.5, "#DBEAFE")
+    page.text(m, h - 94, "jonathan-harris.online/glossary/", 9.5, "#93C5FD", bold=True)
+    y = h - 137
+    col_gap = 24
+    col_w = (w - 2 * m - col_gap) / 2
+    for i, (term, desc) in enumerate(TERMS):
+        if i == 6:
+            y = h - 137
+        x = m if i < 6 else m + col_w + col_gap
+        page.text(x, y, term, 9.4, "#111827", bold=True)
+        y -= 12
+        for line in wrap(desc, 8.5, col_w):
+            page.text(x, y, line, 8.5, "#374151")
+            y -= 10.2
+        y -= 7
+        if y <= 98:
+            raise ValueError("Glossary text overlaps the footer")
+    box_y = 46
+    page.rectangle(m, box_y, w - 2 * m, 52, "#EFF6FF", radius=8)
+    page.text(m + 12, box_y + 34, "Useful rule of thumb", 9.5, "#1E3A8A", bold=True)
+    rule = "Ask what data the system uses, what decision it influences, who checks it, and what happens when it is wrong."
+    for n, line in enumerate(wrap(rule, 8.7, w - 2 * m - 24)):
+        page.text(m + 12, box_y + 19 - n * 10, line, 8.7, "#1F2937")
+    footer = "AI Edge by Jonathan Harris | 2026"
+    page.text(w - m - text_width(footer, 7.5), 24, footer, 7.5, "#6B7280")
+    write_pdf(OUT, [page], title="AI Edge - Plain-English AI Glossary Cheat Sheet", author="Jonathan Harris")
     print(OUT)
-if __name__ == '__main__': main()
+
+
+if __name__ == "__main__":
+    main()

@@ -18,12 +18,9 @@ HASH_RE = re.compile(r"--hash=sha256:([0-9a-f]{64})$")
 # merely because an upstream package changes its metadata.
 EXPECTED_LOCK = {
     "beautifulsoup4": "4.15.0",
-    "charset-normalizer": "3.4.7",
     "et-xmlfile": "2.0.0",
     "openpyxl": "3.1.5",
-    "pillow": "13.0.0",
     "pypdf": "6.21.4",
-    "reportlab": "5.0.1",
     "soupsieve": "4.1.4",
     "typing-extensions": "4.16.0",
 }
