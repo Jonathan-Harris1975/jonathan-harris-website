@@ -14,6 +14,7 @@ import os
 import re
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -22,6 +23,10 @@ PREFIX = "<!-- maintenance-classification-v1:"
 SHA = re.compile(r"^[0-9a-f]{40}$")
 INVENTORY_PAGE_SIZE = 20
 INVENTORY_MAX_PAGES = 20  # Keep the existing maximum of 400 PRs.
+CHECK_NAMES = ("Trusted autonomy admission", "ci-gate")
+CHECK_PAGE_SIZE = 100
+CHECK_MAX_PAGES = 2
+COLLECTION_ERRORS = (OSError, ValueError, KeyError, TypeError, AttributeError)
 
 
 PROVIDER_CAPTURE_ID = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}")
@@ -238,35 +243,44 @@ def operation_event(pr, checks, record, *, observed_at, source):
 
 
 def collect_check_history(read, sha):
-    """Keep exact-PR receipts even when another PR shares the same head.
+    """Fetch only the check runs the evidence event consumes.
 
-    GitHub's latest filter can collapse check names across distinct PRs.
-    Observe a bounded, stable history and fail closed on truncation.
+    ``filter=all`` keeps exact-PR receipts when another PR shares the head.
+    Querying every check on the commit wastes the collector's read budget on
+    unrelated checks and can exhaust the shared deadline before the inventory
+    is complete.  The check-name filter keeps the same exact-PR semantics
+    while limiting each PR to the two consumed checks.
     """
     rows = []
     seen = set()
-    total = None
-    page_size = 20
-    for page in range(1, 21):
-        result = read(f"/commits/{sha}/check-runs?filter=all&per_page={page_size}&page={page}")
-        batch = result.get("check_runs") if isinstance(result, dict) else None
-        count = result.get("total_count") if isinstance(result, dict) else None
-        if (type(count) is not int or count < 0 or count > 400
-                or not isinstance(batch, list) or len(batch) > page_size
-                or (total is not None and count != total)):
-            raise ValueError("incomplete_maintenance_checks")
-        total = count
-        for row in batch:
-            ident = row.get("id") if isinstance(row, dict) else None
-            if type(ident) is not int or ident in seen:
+    for name in CHECK_NAMES:
+        name_rows = []
+        expected = None
+        for page in range(1, CHECK_MAX_PAGES + 1):
+            path = (f"/commits/{sha}/check-runs?check_name={urllib.parse.quote(name, safe='')}"
+                    f"&filter=all&per_page={CHECK_PAGE_SIZE}&page={page}")
+            result = read(path)
+            batch = result.get("check_runs") if isinstance(result, dict) else None
+            count = result.get("total_count") if isinstance(result, dict) else None
+            if (type(count) is not int or count < 0 or count > CHECK_PAGE_SIZE * CHECK_MAX_PAGES
+                    or not isinstance(batch, list) or len(batch) > CHECK_PAGE_SIZE
+                    or (expected is not None and count != expected)):
                 raise ValueError("incomplete_maintenance_checks")
-            seen.add(ident)
-            rows.append(row)
-        if len(rows) == total:
-            return rows
-        if len(rows) > total or len(batch) < page_size:
+            expected = count
+            for row in batch:
+                ident = row.get("id") if isinstance(row, dict) else None
+                if type(ident) is not int or ident in seen:
+                    raise ValueError("incomplete_maintenance_checks")
+                seen.add(ident)
+                name_rows.append(row)
+            if len(name_rows) == expected:
+                break
+            if len(name_rows) > expected or len(batch) < CHECK_PAGE_SIZE:
+                raise ValueError("incomplete_maintenance_checks")
+        else:
             raise ValueError("incomplete_maintenance_checks")
-    raise ValueError("incomplete_maintenance_checks")
+        rows.extend(name_rows)
+    return rows
 
 
 def collect_maintenance_operations(record, read=None):
@@ -305,7 +319,6 @@ def collect_maintenance_operations(record, read=None):
             if len(body) > 2_000_000:
                 raise ValueError("maintenance_payload_limit")
             return json.loads(body)
-    stage = "inventory"
     try:
         complete = False
         seen = set()
@@ -340,7 +353,7 @@ def collect_maintenance_operations(record, read=None):
                 attributed = copy.deepcopy(event)
                 try:
                     collect_operation_attribution(pr, read, attributed)
-                except (OSError, ValueError, KeyError, TypeError, AttributeError):
+                except COLLECTION_ERRORS:
                     record["maintenance_events"].append(event)
                     raise
                 record["maintenance_events"].append(attributed)
@@ -349,7 +362,7 @@ def collect_maintenance_operations(record, read=None):
                 break
         record["maintenance_collection"].update(complete=complete,
             reason="complete_bounded_inventory" if complete else "maintenance_inventory_page_limit")
-    except (OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+    except COLLECTION_ERRORS as exc:
         # Never persist exception bodies, URLs, credentials or PR content.
         safe_reasons = {"maintenance_read_budget_exhausted", "maintenance_payload_limit",
                         "incomplete_maintenance_checks", "moving_maintenance_inventory",
