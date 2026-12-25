@@ -20,7 +20,7 @@ EXPECTED_LOCK = {
     "beautifulsoup4": "4.15.0",
     "et-xmlfile": "2.0.0",
     "openpyxl": "3.1.5",
-    "pypdf": "6.21.4",
+    "pypdf": "7.2.0",
     "soupsieve": "4.1.4",
     "typing-extensions": "4.16.0",
 }
