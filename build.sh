@@ -61,7 +61,7 @@ node --test scripts/test_editorial_layout.mjs
 node --test scripts/test_content_first_surfaces.mjs
 node --test scripts/test_podcast_episode_links.mjs
 node --test scripts/kdp-books-live-d1.test.mjs
-node --test scripts/cognipal-rate-limit.test.mjs
+node --test scripts/cognipal-rate-limit.test.mjs scripts/cognipal-widget.test.mjs
 # Publish a commit-specific marker so the post-deploy workflow can distinguish
 # the new Pages release from an older deployment whose crawler files are unchanged.
 python3 scripts/write_release_marker.py
