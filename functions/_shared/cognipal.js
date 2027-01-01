@@ -172,8 +172,11 @@ async function signedAimsRequest(context, path, payload) {
   }
   let endpoints;
   try {
+    const sageBase = 'https://sage.jonathan-harris.online/v1/ingress/aims';
+    const strict = envText(context.env, 'AIMS_SAGE_INGRESS_REQUIRED') === 'true' || baseUrl === sageBase;
+    if (strict && (baseUrl !== sageBase || !['/comms-hub/intake/chat', '/comms-hub/intake/chat/sync'].includes(path))) throw new Error('Unverified SAGE ingress');
     const primary = aimsEndpoint(baseUrl, path);
-    const fallback = aimsFallbackEndpoint(baseUrl, path);
+    const fallback = strict ? primary : aimsFallbackEndpoint(baseUrl, path);
     endpoints = primary === fallback ? [primary] : [primary, fallback];
   } catch {
     return json({ ok: false, error: 'webchat_base_url_invalid', message: 'Web chat is temporarily unavailable.' }, 503);
@@ -203,6 +206,7 @@ async function signedAimsRequest(context, path, payload) {
           'user-agent': 'jonathan-harris-website-cognipal/1.1',
         },
         body,
+        redirect: 'manual',
         signal: controller.signal,
       });
       const data = await response.json().catch(() => null);

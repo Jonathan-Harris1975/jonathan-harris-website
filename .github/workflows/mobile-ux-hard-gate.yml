@@ -25,7 +25,7 @@ on:
       callback_url:
         description: AI Management Suite mobile UX callback URL
         required: false
-        default: ""
+        default: https://sage.jonathan-harris.online/v1/ingress/aims/audits/mobile-ux/callback
         type: string
       analysis_url:
         description: Compatibility input from shared audit dispatcher; ignored by deterministic mobile UX report generation
@@ -78,7 +78,6 @@ jobs:
       R2_REGION: ${{ secrets.R2_REGION }}
       AUDIT_CALLBACK_TOKEN: ${{ secrets.AUDIT_CALLBACK_TOKEN }}
       AI_SUITE_AUDIT_CALLBACK_TOKEN: ${{ secrets.AI_SUITE_AUDIT_CALLBACK_TOKEN }}
-      AI_SUITE_AUDIT_CALLBACK_URL: ${{ vars.AI_SUITE_AUDIT_CALLBACK_URL }}
       INPUT_SESSION_ID: ${{ inputs.session_id }}
       INPUT_REPORT_PREFIX: ${{ inputs.report_prefix }}
       INPUT_BASE_URL: ${{ inputs.base_url }}
@@ -116,18 +115,19 @@ jobs:
 
           callback_url="$INPUT_CALLBACK_URL"
           if [ -z "$callback_url" ]; then
-            callback_url="$AI_SUITE_AUDIT_CALLBACK_URL"
-          fi
-          if [ -z "$callback_url" ]; then
-            callback_url="https://zeroth-kara-jonathanharris-3296ed37.koyeb.app/audits/mobile-ux/callback"
+            callback_url="https://sage.jonathan-harris.online/v1/ingress/aims/audits/mobile-ux/callback"
           fi
           case "$callback_url" in
-            */audits/mobile-ux/callback) ;;
+            https://sage.jonathan-harris.online/v1/ingress/aims/audits/mobile-ux/callback) ;;
             *)
-              echo "::error::callback_url must end with /audits/mobile-ux/callback; got $callback_url"
+              echo "::error::callback_url must be the exact approved SAGE callback"
               exit 1
               ;;
           esac
+          if [ -n "$INPUT_ANALYSIS_URL" ] && [ "$INPUT_ANALYSIS_URL" != "https://sage.jonathan-harris.online/v1/ingress/aims/audits/mobile-ux/analysis" ]; then
+            echo "::error::Unverified analysis URL"
+            exit 1
+          fi
 
           callback_token="$INPUT_CALLBACK_TOKEN"
           if [ -z "$callback_token" ]; then
@@ -311,8 +311,7 @@ jobs:
           callback_url = (
               os.environ.get("RESOLVED_CALLBACK_URL", "").strip()
               or os.environ.get("INPUT_CALLBACK_URL", "").strip()
-              or os.environ.get("AI_SUITE_AUDIT_CALLBACK_URL", "").strip()
-              or "https://zeroth-kara-jonathanharris-3296ed37.koyeb.app/audits/mobile-ux/callback"
+              or "https://sage.jonathan-harris.online/v1/ingress/aims/audits/mobile-ux/callback"
           )
           token = (
               os.environ.get("RESOLVED_CALLBACK_TOKEN", "").strip()
@@ -320,8 +319,8 @@ jobs:
               or os.environ.get("AUDIT_CALLBACK_TOKEN", "").strip()
               or os.environ.get("AI_SUITE_AUDIT_CALLBACK_TOKEN", "").strip()
           )
-          if not callback_url or not token:
-              print("::warning::Unable to post fallback callback because URL or token is unavailable")
+          if callback_url != "https://sage.jonathan-harris.online/v1/ingress/aims/audits/mobile-ux/callback" or not token:
+              print("::warning::Unable to post fallback callback because exact SAGE URL or token is unavailable")
               raise SystemExit(0)
 
           log_path = Path("artifacts/mobile-ux/workflow.log")
@@ -354,9 +353,12 @@ jobs:
               "Authorization": f"Bearer {token}",
               "X-Audit-Callback-Token": token,
           }
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, req, fp, code, msg, headers, newurl):
+                  return None
           request = urllib.request.Request(callback_url, data=json.dumps(payload).encode(), headers=headers, method="POST")
           try:
-              with urllib.request.urlopen(request, timeout=20) as response:
+              with urllib.request.build_opener(NoRedirect()).open(request, timeout=20) as response:
                   print(f"Fallback callback posted: HTTP {response.status}")
           except urllib.error.HTTPError as exc:
               print(f"::warning::Fallback callback returned HTTP {exc.code}: {exc.read().decode('utf-8', 'replace')[:1000]}")

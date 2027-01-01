@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 from pathlib import Path
 
 from scripts.audits import digital_growth_audit as audit
@@ -25,6 +26,18 @@ class DigitalGrowthAuditTests(unittest.TestCase):
       audit.derive_analysis_url("https://zeroth-kara-jonathanharris-3296ed37.koyeb.app/audits/digital-growth/callback", None),
       "https://zeroth-kara-jonathanharris-3296ed37.koyeb.app/audits/digital-growth/analysis",
     )
+
+  def test_sage_analysis_rejects_foreign_or_unprefixed_poll_without_forwarding_token(self):
+    base = 'https://sage.jonathan-harris.online/v1/ingress/aims/audits/digital-growth/analysis'
+    for status_url in ['https://evil.example/audits/digital-growth/analysis/safe', '/audits/digital-growth/analysis/safe', base + '/bad%2Fpath']:
+      response = Mock(status_code=202)
+      response.json.return_value = {'statusUrl': status_url}
+      with patch.object(audit.requests, 'post', return_value=response) as post, patch.object(audit.requests, 'get') as get:
+        result, detail = audit.call_analysis(base, 'test-only-token', {})
+        self.assertIsNone(result)
+        self.assertIn('unverified statusUrl', detail)
+        self.assertFalse(post.call_args.kwargs['allow_redirects'])
+        get.assert_not_called()
 
   def test_heuristics_do_not_invent_performance_metrics(self):
     pages = [{

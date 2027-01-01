@@ -27,6 +27,12 @@ class SeoAeoGeoAnalysisAsyncTests(unittest.TestCase):
       'https://app.example.com/audits/seo-aeo-geo/analysis/abc123',
     )
 
+  def test_sage_status_poll_is_exact_same_origin_and_path(self):
+    base = 'https://sage.jonathan-harris.online/v1/ingress/aims/audits/seo-aeo-geo/analysis'
+    self.assertEqual(audit._resolve_status_url(base, base + '/audit_123'), base + '/audit_123')
+    for wrong in ['https://evil.example/v1/ingress/aims/audits/seo-aeo-geo/analysis/audit_123', '/audits/seo-aeo-geo/analysis/audit_123', base + '/a%2Fb', base + '/a?x=1']:
+      self.assertIsNone(audit._resolve_status_url(base, wrong))
+
 
 if __name__ == '__main__':
   unittest.main()
