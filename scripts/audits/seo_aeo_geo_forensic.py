@@ -3245,7 +3245,14 @@ def _extract_analysis_payload(data: dict[str, Any]) -> dict[str, Any] | None:
 def _resolve_status_url(analysis_url: str, status_url: str | None) -> str | None:
   if not status_url:
     return None
-  return urljoin(analysis_url, status_url)
+  base = urlparse(analysis_url)
+  result = urlparse(urljoin(analysis_url, status_url))
+  prefix = base.path.rstrip("/") + "/"
+  if (result.scheme, result.netloc) != (base.scheme, base.netloc) or result.query or result.fragment or result.username or result.password:
+    return None
+  if not result.path.startswith(prefix) or not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", result.path[len(prefix):]):
+    return None
+  return result.geturl()
 
 
 def _poll_analysis_status(
@@ -3267,6 +3274,7 @@ def _poll_analysis_status(
         status_url,
         headers={"Authorization": f"Bearer {callback_token}"},
         timeout=request_timeout,
+        allow_redirects=False,
       )
       if resp.status_code == 200:
         data = resp.json()
@@ -3373,6 +3381,7 @@ def call_analysis_endpoint(
         "Content-Type": "application/json",
       },
       timeout=post_timeout,
+      allow_redirects=False,
     )
   except Exception as exc:
     call_analysis_endpoint.last_detail = f"{analysis_url} :: POST failed: {exc}"

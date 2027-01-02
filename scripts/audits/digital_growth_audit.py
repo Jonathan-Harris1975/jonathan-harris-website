@@ -367,7 +367,7 @@ def call_analysis(url: str | None, token: str | None, payload: dict[str, Any]) -
     return None, "Digital growth analysis endpoint or callback token was not configured."
   headers = {"Authorization": f"Bearer {token}", "X-Audit-Callback-Token": token, "Content-Type": "application/json"}
   try:
-    response = requests.post(url, headers=headers, json=payload, timeout=int(os.environ.get("AUDIT_ANALYSIS_POST_TIMEOUT_SECONDS", "45")))
+    response = requests.post(url, headers=headers, json=payload, timeout=int(os.environ.get("AUDIT_ANALYSIS_POST_TIMEOUT_SECONDS", "45")), allow_redirects=False)
   except Exception as exc:
     return None, f"Analysis POST failed: {exc}"
   if response.status_code == 200:
@@ -382,13 +382,22 @@ def call_analysis(url: str | None, token: str | None, payload: dict[str, Any]) -
   except Exception as exc:
     return None, f"Analysis 202 response JSON failed: {exc}"
   status_url = str(data.get("statusUrl") or "").strip()
-  if not status_url:
-    return None, "Analysis endpoint returned 202 without statusUrl"
+  base, target = urlparse(url), urlparse(urljoin(url, status_url))
+  prefix = base.path.rstrip("/") + "/"
+  if (
+    not status_url
+    or (target.scheme, target.netloc) != (base.scheme, base.netloc)
+    or target.query or target.fragment or target.username or target.password
+    or not target.path.startswith(prefix)
+    or not re.fullmatch(r"[A-Za-z0-9_-]{1,120}", target.path[len(prefix):])
+  ):
+    return None, "Analysis endpoint returned unverified statusUrl"
+  status_url = target.geturl()
   deadline = time.monotonic() + max(30, int(os.environ.get("AUDIT_ANALYSIS_MAX_WAIT_SECONDS", "900")))
   poll_seconds = max(2, int(os.environ.get("AUDIT_ANALYSIS_POLL_SECONDS", "8")))
   while time.monotonic() < deadline:
     try:
-      poll = requests.get(status_url, headers=headers, timeout=int(os.environ.get("AUDIT_ANALYSIS_POLL_TIMEOUT_SECONDS", "30")))
+      poll = requests.get(status_url, headers=headers, timeout=int(os.environ.get("AUDIT_ANALYSIS_POLL_TIMEOUT_SECONDS", "30")), allow_redirects=False)
       if poll.status_code == 200:
         parsed = poll.json()
         analysis = extract_analysis(parsed)

@@ -493,5 +493,7 @@ def post_callback(callback_url: str | None, callback_token: str | None, payload:
   if callback_token:
     headers["Authorization"] = f"Bearer {callback_token}"
     headers["X-Audit-Callback-Token"] = callback_token
-  response = requests.post(callback_url, headers=headers, data=json.dumps(payload), timeout=20)
+  response = requests.post(callback_url, headers=headers, data=json.dumps(payload), timeout=20, allow_redirects=False)
+  if 300 <= response.status_code < 400:
+    raise RuntimeError("Audit callback redirect denied")
   response.raise_for_status()
