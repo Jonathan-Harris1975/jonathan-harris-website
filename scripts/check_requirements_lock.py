@@ -21,7 +21,7 @@ EXPECTED_LOCK = {
     "et-xmlfile": "2.0.0",
     "openpyxl": "3.1.5",
     "pypdf": "7.2.0",
-    "soupsieve": "4.1.4",
+    "soupsieve": "4.1.6",
     "typing-extensions": "4.16.0",
 }
 
