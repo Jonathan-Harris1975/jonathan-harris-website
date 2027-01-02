@@ -16,6 +16,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from typing import Any
+from native_merge_receipt import retain_direct_receipt
 
 API = "https://api.github.com"
 TOKEN = os.environ.get("NATIVE_MERGE_TOKEN", "")
@@ -187,8 +188,8 @@ def protected_clean_merge(number: int, sha: str, method: str) -> str:
     receipt = request("PUT", path + "/merge", {"sha": sha, "merge_method": method.lower()})
     if not isinstance(receipt, dict) or receipt.get("merged") is not True:
         raise RuntimeError(f"GitHub declined protected merge for PR #{number}")
+    retain_direct_receipt(fresh, receipt, method, REPO)
     return "merged"
-
 
 def enable(pr_node_id: str, number: int, sha: str) -> str:
     if not re.fullmatch(r"[0-9a-f]{40}", sha):
