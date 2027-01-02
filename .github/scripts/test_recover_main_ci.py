@@ -2,7 +2,9 @@ import copy
 import io
 import json
 import os
+import subprocess
 import tempfile
+import textwrap
 import unittest
 import urllib.error
 import urllib.parse
@@ -295,6 +297,180 @@ class RecoverMainCITests(unittest.TestCase):
         with self.assertRaises(recovery.RecoveryHold):
             recovery.recover()
         self.assertEqual(self.github.posts, [])
+
+    def website_ready(self):
+        website = "Jonathan-Harris1975/jonathan-harris-website"
+        for patcher in (patch.object(recovery, "REPO", website), patch.dict(os.environ, {
+            "GITHUB_WORKFLOW_REF": website + "/.github/workflows/trusted-automation.yml@refs/heads/main",
+            "GITHUB_EVENT_NAME": "workflow_run",
+        })):
+            patcher.start()
+            self.addCleanup(patcher.stop)
+        self.github.run["head_repository"] = {"full_name": website}
+        self.old = (datetime.now(timezone.utc) - timedelta(seconds=600)).isoformat()
+        self.github.runs = {workflow: [run(workflow, head_repository={"full_name": website},
+                                                  updated_at=self.old)]
+                            for workflow in recovery.REQUIRED_WORKFLOWS[website]}
+
+    def website_downstream(self, **changes):
+        return run("deployed-integration.yml", **{
+            "head_repository": {"full_name": recovery.REPO},
+            "event": "workflow_run", "updated_at": self.old, **changes,
+        })
+
+    def test_website_missing_downstream_uses_one_exact_passive_claim_not_ci_reemission(self):
+        self.website_ready()
+        self.assertTrue(self.plan_and_dispatch())
+        self.assertEqual(self.last_claim["kind"], "deployment_verification")
+        self.assertEqual(self.last_claim["requested_workflows"], ["deployed-integration.yml"])
+        self.assertEqual(self.github.artifacts[0]["name"], "main-verification-recovery-" + SHA)
+        self.assertEqual(len(self.github.posts), 1)
+        self.assertTrue(self.github.posts[0][1].endswith("/deployed-integration.yml/dispatches"))
+        self.assertEqual(self.github.posts[0][2], {"ref": "main", "inputs": {"expected_sha": SHA}})
+        self.assertFalse(json.loads(self.receipt_path.read_text())["release_verified"])
+        with patch.object(recovery, "download_receipt", return_value=self.last_claim):
+            with self.assertRaisesRegex(recovery.RecoveryHold, "attempt receipt exists"):
+                recovery.recover()
+        self.assertEqual(len(self.github.posts), 1)
+
+    def test_website_only_skipped_automatic_rows_can_use_passive_recovery(self):
+        self.website_ready()
+        self.github.runs["deployed-integration.yml"] = [
+            self.website_downstream(conclusion="skipped", id=81),
+            self.website_downstream(conclusion="skipped", id=82),
+        ]
+        self.assertTrue(self.plan_and_dispatch())
+        self.assertEqual(len(self.github.posts), 1)
+        self.assertEqual(self.github.posts[0][2], {"ref": "main", "inputs": {"expected_sha": SHA}})
+
+    def test_website_recent_skipped_consumer_or_ci_is_held_during_grace(self):
+        self.website_ready()
+        now = datetime.now(timezone.utc).isoformat()
+        self.github.runs["deployed-integration.yml"] = [
+            self.website_downstream(conclusion="skipped", updated_at=now)]
+        self.assertFalse(recovery.recover())
+        self.github.runs["deployed-integration.yml"] = []
+        self.github.runs["production-readiness.yml"][0]["updated_at"] = now
+        self.assertFalse(recovery.recover())
+        self.assertEqual(self.github.posts, [])
+
+    def test_website_real_or_manual_or_mixed_attempts_are_never_retried(self):
+        self.website_ready()
+        automatic_skip = self.website_downstream(conclusion="skipped", id=81)
+        for changes in ({"conclusion": "failure"}, {"conclusion": "cancelled"},
+                        {"status": "in_progress", "conclusion": None},
+                        {"status": "queued", "conclusion": None}, {"conclusion": "success"},
+                        {"event": "workflow_dispatch", "conclusion": "skipped"}):
+            with self.subTest(changes=changes):
+                self.github.runs["deployed-integration.yml"] = [
+                    automatic_skip, self.website_downstream(id=82, **changes)]
+                self.assertFalse(recovery.recover())
+        self.assertEqual(self.github.posts, [])
+
+    def test_website_untrusted_recovery_event_cannot_mint_a_claim(self):
+        self.website_ready()
+        with patch.dict(os.environ, {"GITHUB_EVENT_NAME": "pull_request_review"}):
+            self.assertFalse(recovery.recover())
+        self.assertFalse(self.receipt_path.exists())
+        self.assertEqual(self.github.posts, [])
+
+    def test_website_unexpected_exact_downstream_event_fails_closed(self):
+        self.website_ready()
+        self.github.runs["deployed-integration.yml"] = [self.website_downstream(event="schedule")]
+        with self.assertRaisesRegex(recovery.RecoveryHold, "Unexpected exact downstream event"):
+            recovery.recover()
+        self.assertEqual(self.github.posts, [])
+
+    def test_website_natural_consumer_or_main_drift_after_claim_cancels_dispatch(self):
+        self.website_ready()
+        self.assertTrue(recovery.recover())
+        receipt = json.loads(self.receipt_path.read_text())
+        self.github.artifacts = [{"id": 5, "name": recovery.claim_name(SHA, receipt["kind"]), "expired": False,
+            "workflow_run": {"id": 12, "head_branch": "main", "repository_id": 3, "head_repository_id": 3}}]
+        self.github.runs["deployed-integration.yml"] = [self.website_downstream()]
+        with patch.object(recovery, "download_receipt", return_value=receipt), patch.dict(
+                os.environ, {"MAIN_CI_CLAIM_ARTIFACT_ID": "5"}):
+            self.assertFalse(recovery.dispatch_claimed())
+        self.assertEqual(self.github.posts, [])
+        self.github.runs["deployed-integration.yml"] = []
+        self.github.sha = OTHER
+        self.receipt_path.write_text(json.dumps(receipt))
+        with patch.object(recovery, "download_receipt", return_value=receipt), patch.dict(
+                os.environ, {"MAIN_CI_CLAIM_ARTIFACT_ID": "5"}):
+            self.assertFalse(recovery.dispatch_claimed())
+        self.assertEqual(self.github.posts, [])
+
+    def test_website_main_drift_during_inventory_prevents_passive_dispatch(self):
+        self.website_ready()
+        self.assertTrue(recovery.recover())
+        receipt = json.loads(self.receipt_path.read_text())
+        self.github.artifacts = [{"id": 5, "name": recovery.claim_name(SHA, receipt["kind"]), "expired": False,
+            "workflow_run": {"id": 12, "head_branch": "main", "repository_id": 3, "head_repository_id": 3}}]
+        def drift_in_inventory(method, path, payload=None):
+            result = self.github(method, path, payload)
+            if method == "GET" and "/workflows/deployed-integration.yml/runs?" in path:
+                self.github.sha = OTHER
+            return result
+        with patch.object(recovery, "api", drift_in_inventory), patch.object(
+                recovery, "download_receipt", return_value=receipt), patch.dict(
+                os.environ, {"MAIN_CI_CLAIM_ARTIFACT_ID": "5"}):
+            self.assertFalse(recovery.dispatch_claimed())
+        self.assertEqual(self.github.posts, [])
+        self.assertTrue(json.loads(self.receipt_path.read_text())["superseded_before_remaining_dispatches"])
+
+    def test_website_tampered_claim_cannot_dispatch_other_workflow(self):
+        self.website_ready()
+        self.assertTrue(recovery.recover())
+        receipt = json.loads(self.receipt_path.read_text())
+        receipt["requested_workflows"] = ["production-readiness.yml"]
+        self.receipt_path.write_text(json.dumps(receipt))
+        self.github.artifacts = [{"id": 5, "name": recovery.claim_name(SHA, receipt["kind"]), "expired": False,
+            "workflow_run": {"id": 12, "head_branch": "main", "repository_id": 3, "head_repository_id": 3}}]
+        with patch.object(recovery, "download_receipt", return_value=receipt), patch.dict(
+                os.environ, {"MAIN_CI_CLAIM_ARTIFACT_ID": "5"}):
+            with self.assertRaises(recovery.RecoveryHold):
+                recovery.dispatch_claimed()
+        self.assertEqual(self.github.posts, [])
+
+    def test_website_workflow_rechecks_immutable_main_before_observation_and_attestation(self):
+        workflow = Path(__file__).resolve().parents[1] / "workflows/deployed-integration.yml"
+        source = workflow.read_text()
+        def script(step):
+            block = source.split("      - name: " + step + "\n", 1)[1].split("\n      - name:", 1)[0]
+            return textwrap.dedent(block.split("        run: |\n", 1)[1])
+        pre = script("Validate expected deployed commit SHA")
+        final = script("Record exact-SHA deployment attestation")
+        self.assertLess(source.index("Validate expected deployed commit SHA"),
+                        source.index("Wait for exact Cloudflare Pages release"))
+        self.assertIn("expected_sha:", source)
+        self.assertIn("required: true", source)
+        self.assertNotIn("schedule:", source)
+        self.assertNotIn("contents: write", source)
+        with tempfile.TemporaryDirectory() as tmp:
+            git = Path(tmp) / "git"
+            git.write_text(
+                '#!/bin/sh\ncase "$*" in\n'
+                '"rev-parse HEAD") printf "%s\\n" "$FIXTURE_CHECKOUT";;\n'
+                '"ls-remote --exit-code --refs origin refs/heads/main") printf "%s\\trefs/heads/main\\n" "$FIXTURE_MAIN";;\n'
+                '*) exit 9;;\nesac\n')
+            git.chmod(0o755)
+            base = {"PATH": tmp + ":/usr/bin:/bin", "EXPECTED_DEPLOYMENT_SHA": SHA,
+                    "FIXTURE_CHECKOUT": SHA, "FIXTURE_MAIN": SHA,
+                    "AGENT_READINESS_SOURCE_SHA": OTHER, "GITHUB_REPOSITORY": "fixture/repo",
+                    "GITHUB_RUN_ID": "99"}
+            def execute(body, **changes):
+                return subprocess.run(["bash", "-c", body], cwd=tmp,
+                    env={**base, **changes}, capture_output=True, text=True)
+            file = Path(tmp) / "deployment-attestation.json"
+            for changes in ({"FIXTURE_MAIN": OTHER}, {"FIXTURE_CHECKOUT": OTHER},
+                            {"EXPECTED_DEPLOYMENT_SHA": "not-a-sha"}):
+                self.assertNotEqual(execute(pre, **changes).returncode, 0)
+                self.assertNotEqual(execute(final, **changes).returncode, 0)
+                self.assertFalse(file.exists())
+            self.assertEqual(execute(pre).returncode, 0)
+            self.assertEqual(execute(final).returncode, 0)
+            self.assertEqual(json.loads(file.read_text())["sha"], SHA)
+            self.assertEqual(json.loads(file.read_text())["agent_readiness_source_sha"], OTHER)
 
     def test_artifact_redirect_is_fetched_without_the_actions_credential(self):
         body = io.BytesIO()

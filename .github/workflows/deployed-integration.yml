@@ -8,7 +8,7 @@ on:
     inputs:
       expected_sha:
         description: Exact deployed commit SHA to require
-        required: false
+        required: true
         type: string
 
 permissions:
@@ -36,23 +36,29 @@ jobs:
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.expected_sha || github.event.workflow_run.head_sha || github.sha }}
+          ref: ${{ inputs.expected_sha || github.event.workflow_run.head_sha }}
           persist-credentials: false
           fetch-depth: 0
 
       - name: Validate expected deployed commit SHA
         env:
-          EXPECTED_DEPLOYMENT_SHA: ${{ inputs.expected_sha || github.event.workflow_run.head_sha || github.sha }}
+          EXPECTED_DEPLOYMENT_SHA: ${{ inputs.expected_sha || github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           if [[ ! "$EXPECTED_DEPLOYMENT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
             echo '::error::Expected deployment SHA must be a lowercase 40-character Git commit SHA.' >&2
             exit 1
           fi
+          test "$(git rev-parse HEAD)" = "$EXPECTED_DEPLOYMENT_SHA"
+          current="$(timeout 15s git ls-remote --exit-code --refs origin refs/heads/main)"
+          if [[ "$current" != "$EXPECTED_DEPLOYMENT_SHA"$'\trefs/heads/main' ]]; then
+            echo '::error::Expected deployment SHA is no longer current main.' >&2
+            exit 1
+          fi
 
       - name: Wait for exact Cloudflare Pages release
         env:
-          EXPECTED_DEPLOYMENT_SHA: ${{ inputs.expected_sha || github.event.workflow_run.head_sha || github.sha }}
+          EXPECTED_DEPLOYMENT_SHA: ${{ inputs.expected_sha || github.event.workflow_run.head_sha }}
           WEBSITE_ORIGIN: ${{ vars.WEBSITE_BASE_URL || 'https://jonathan-harris.online' }}
         run: |
           set -euo pipefail
@@ -63,7 +69,7 @@ jobs:
       - name: Verify Pages R2 runtime health and exact revision
         env:
           WEBSITE_ORIGIN: ${{ vars.WEBSITE_BASE_URL || 'https://jonathan-harris.online' }}
-          EXPECTED_DEPLOYMENT_SHA: ${{ inputs.expected_sha || github.event.workflow_run.head_sha || github.sha }}
+          EXPECTED_DEPLOYMENT_SHA: ${{ inputs.expected_sha || github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           body="$(curl --fail --silent --show-error --max-time 30 "${WEBSITE_ORIGIN%/}/health.json")"
@@ -82,7 +88,7 @@ jobs:
       - name: Resolve expected Agent Readiness Worker source revision
         id: agent_readiness_revision
         env:
-          EXPECTED_DEPLOYMENT_SHA: ${{ inputs.expected_sha || github.event.workflow_run.head_sha || github.sha }}
+          EXPECTED_DEPLOYMENT_SHA: ${{ inputs.expected_sha || github.event.workflow_run.head_sha }}
         run: |
           set -euo pipefail
           worker_sha="$(git log -1 --format=%H "$EXPECTED_DEPLOYMENT_SHA" -- workers/agent-readiness/index.js workers/agent-readiness/wrangler.toml)"
@@ -112,16 +118,27 @@ jobs:
 
       - name: Record exact-SHA deployment attestation
         env:
-          DEPLOYED_SHA: ${{ inputs.expected_sha || github.event.workflow_run.head_sha || github.sha }}
+          EXPECTED_DEPLOYMENT_SHA: ${{ inputs.expected_sha || github.event.workflow_run.head_sha }}
           AGENT_READINESS_SOURCE_SHA: ${{ steps.agent_readiness_revision.outputs.sha }}
         run: |
+          set -euo pipefail
+          if [[ ! "$EXPECTED_DEPLOYMENT_SHA" =~ ^[0-9a-f]{40}$ ]]; then
+            echo '::error::Expected deployment SHA must be a lowercase 40-character Git commit SHA.' >&2
+            exit 1
+          fi
+          test "$(git rev-parse HEAD)" = "$EXPECTED_DEPLOYMENT_SHA"
+          current="$(timeout 15s git ls-remote --exit-code --refs origin refs/heads/main)"
+          if [[ "$current" != "$EXPECTED_DEPLOYMENT_SHA"$'\trefs/heads/main' ]]; then
+            echo '::error::Expected deployment SHA is no longer current main.' >&2
+            exit 1
+          fi
           printf '{"repository":"%s","sha":"%s","agent_readiness_source_sha":"%s","workflow_run":"%s","service":"jonathan-harris-website","status":"pages-and-agent-readiness-green"}\n' \
-            "$GITHUB_REPOSITORY" "$DEPLOYED_SHA" "$AGENT_READINESS_SOURCE_SHA" "$GITHUB_RUN_ID" > deployment-attestation.json
+            "$GITHUB_REPOSITORY" "$EXPECTED_DEPLOYMENT_SHA" "$AGENT_READINESS_SOURCE_SHA" "$GITHUB_RUN_ID" > deployment-attestation.json
 
       - name: Retain production deployment evidence
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: website-deployment-attestation-${{ inputs.expected_sha || github.event.workflow_run.head_sha || github.sha }}
+          name: website-deployment-attestation-${{ inputs.expected_sha || github.event.workflow_run.head_sha }}
           path: deployment-attestation.json
           if-no-files-found: error
           retention-days: 90

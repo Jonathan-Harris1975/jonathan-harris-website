@@ -45,6 +45,12 @@ DOWNSTREAM_WORKFLOWS = {
     "Jonathan-Harris1975/RAMS": "koyeb-deployment-watch.yml",
     "Jonathan-Harris1975/jonathan-harris-website": "deployed-integration.yml",
 }
+# Website's existing integration only reads its live release marker, runtime
+# health, R2 access, and Agent Readiness binding, then retains an attestation.
+# No other consumer is admitted by this local recovery change.
+DIRECT_VERIFICATION = {
+    "Jonathan-Harris1975/jonathan-harris-website": ("deployed-integration.yml", "expected_sha"),
+}
 TRUSTED_RECOVERY_JOBS = {
     ".github/workflows/trusted-automation.yml": "recover_main_ci",
     ".github/workflows/exact-main-evidence-reconciler.yml": "reconcile",
@@ -137,6 +143,8 @@ def recorded_runs(workflow, sha, *, downstream=False):
         if run.get("head_sha") != sha or run.get("head_branch") != "main":
             raise RecoveryHold("Workflow inventory contains another revision or branch")
         if run.get("event") not in (("workflow_run", "workflow_dispatch") if downstream else ("push", "workflow_dispatch")):
+            if downstream and REPO in DIRECT_VERIFICATION:
+                raise RecoveryHold("Unexpected exact downstream event; no absence may be inferred")
             continue
         if (type(run.get("id")) is not int or run["id"] <= 0
                 or not isinstance(run.get("path"), str)
@@ -150,9 +158,21 @@ def recorded_runs(workflow, sha, *, downstream=False):
 
 
 def claim_name(sha, kind):
-    if kind not in ("main_checks", "deployment_chain"):
+    prefixes = {
+        "main_checks": "main-ci-recovery-",
+        "deployment_chain": "main-release-recovery-",
+        "deployment_verification": "main-verification-recovery-",
+    }
+    if kind not in prefixes:
         raise RecoveryHold("Unknown recovery claim kind")
-    return ("main-ci-recovery-" if kind == "main_checks" else "main-release-recovery-") + sha
+    return prefixes[kind] + sha
+
+
+def allowed_requests(workflows, kind):
+    if kind == "deployment_verification":
+        verification = DIRECT_VERIFICATION.get(REPO)
+        return (verification[0],) if verification else ()
+    return workflows
 
 
 def validate_claim(artifact, sha, workflows, kind, *, current=False):
@@ -193,7 +213,8 @@ def validate_claim(artifact, sha, workflows, kind, *, current=False):
             or str(receipt.get("workflow_run_id")) != str(run_id)
             or str(receipt.get("workflow_run_attempt")) != str(run.get("run_attempt"))
             or not isinstance(requests, list) or not requests or any(not isinstance(item, str) for item in requests)
-            or len(set(requests)) != len(requests) or any(item not in workflows for item in requests)
+            or len(set(requests)) != len(requests) or any(item not in allowed_requests(workflows, kind) for item in requests)
+            or (kind == "deployment_verification" and requests != list(allowed_requests(workflows, kind)))
             or (kind == "deployment_chain" and (REPO not in DOWNSTREAM_WORKFLOWS or requests != [workflows[0]]))
             or receipt.get("attempts") != [] or receipt.get("release_verified") is not False):
         raise RecoveryHold("Prior recovery receipt has missing or incompatible exact-revision claims")
@@ -241,13 +262,15 @@ def missing_downstream(sha, inventory):
         if not all(row.get("status") == "completed" and row.get("conclusion") == "skipped"
                    and row.get("event") == "workflow_run" for row in downstream):
             return False
-        # This controller has no passive direct verification allowlist.
-        # Preserve the existing hold; do not re-emit CI on skipped-only evidence.
-        print(f"Main {sha}: skipped-only downstream evidence missing; automatic recovery held")
-        return False
+        # Only the reviewed passive Website verifier may recover skipped-only
+        # automatic evidence. A real or manual attempt remains held.
+        if REPO not in DIRECT_VERIFICATION:
+            print(f"Main {sha}: skipped-only downstream evidence missing; automatic recovery held")
+            return False
     # Give the native workflow_run consumer time to appear. Existing schedules
     # reconcile later; no polling loop or fresh schedule is introduced.
-    for row in latest:
+    # A just-skipped automatic run must also settle before direct recovery.
+    for row in latest + (downstream if REPO in DIRECT_VERIFICATION else []):
         try:
             timestamp = datetime.fromisoformat(str(row["updated_at"]).replace("Z", "+00:00"))
         except (KeyError, ValueError):
@@ -270,10 +293,18 @@ def recover():
         if not missing_downstream(sha, inventory):
             print(f"Main {sha}: existing CI/outcome evidence is retained; no dispatch or retry")
             return False
-        # One separately claimed re-emission preserves the existing successful-CI
-        # deployment path when its workflow_run event was lost. Never dispatch a
-        # deployment or provider operation independently of that CI chain.
-        kind, missing = "deployment_chain", [workflows[0]]
+        # The exact CI chain is already successful. Only Website's existing
+        # passive verifier may be directly requested; no deployment or provider
+        # mutation is permitted. Preserve other repositories' prior behavior.
+        if REPO in DIRECT_VERIFICATION:
+            # Do not mint a durable direct-verification claim from an event
+            # whose native provenance would later be rejected by validate_claim.
+            if os.environ.get("GITHUB_EVENT_NAME") not in TRUSTED_EVENTS:
+                print(f"Main {sha}: passive verification held outside a trusted recovery event")
+                return False
+            kind, missing = "deployment_verification", [DIRECT_VERIFICATION[REPO][0]]
+        else:
+            kind, missing = "deployment_chain", [workflows[0]]
     if prior_attempt(sha, workflows, kind):
         raise RecoveryHold("A trusted exact-main attempt receipt exists; reconcile its outcome before any retry")
     if current_main() != sha:
@@ -315,17 +346,26 @@ def dispatch_claimed():
             write_receipt(receipt)
             break
         # A natural push may have arrived since the complete initial inventory.
-        if kind == "deployment_chain":
+        if kind in ("deployment_chain", "deployment_verification"):
             inventory = {name: recorded_runs(name, sha) for name in workflows}
             if any(not rows for rows in inventory.values()) or not missing_downstream(sha, inventory):
                 break
         elif recorded_runs(workflow, sha):
             continue
+        # The exact inventory may take several API reads. Recheck main after
+        # that inventory and before requesting the Website passive verifier.
+        if kind == "deployment_verification" and current_main() != sha:
+            receipt["superseded_before_remaining_dispatches"] = True
+            write_receipt(receipt)
+            break
         attempt = {"workflow": workflow, "ref": "main", "state": "acceptance_unknown"}
         receipt["attempts"].append(attempt)
         write_receipt(receipt)
         try:
-            api("POST", f"/repos/{REPO}/actions/workflows/{workflow}/dispatches", {"ref": "main"})
+            payload = {"ref": "main"}
+            if kind == "deployment_verification":
+                payload["inputs"] = {DIRECT_VERIFICATION[REPO][1]: sha}
+            api("POST", f"/repos/{REPO}/actions/workflows/{workflow}/dispatches", payload)
         except Exception:
             write_receipt(receipt)
             raise RecoveryHold("Dispatch acceptance is unknown; no automatic retry was attempted") from None
